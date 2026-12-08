@@ -107,7 +107,7 @@ class _PlatformBillingScreenState extends State<PlatformBillingScreen> {
                               ),
                               child: Text(
                                 'SaaS Metrics',
-                                style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF047857)),
+                                style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
                               ),
                             ),
                           ],
@@ -135,7 +135,7 @@ class _PlatformBillingScreenState extends State<PlatformBillingScreen> {
                       value: '$sym${actualCollected.toStringAsFixed(0)}',
                       subtitle: 'This Year: $sym${actualYtd.toStringAsFixed(0)} · Tap for details',
                       icon: Icons.account_balance_wallet_rounded,
-                      color: const Color(0xFF047857),
+                      color: const Color(0xFF2563EB),
                       onTap: () => _showBreakdownDialog(
                         sym: sym,
                         targetCurr: targetCurr,
@@ -167,7 +167,7 @@ class _PlatformBillingScreenState extends State<PlatformBillingScreen> {
                       value: '$sym${mrr.toStringAsFixed(0)}/mo',
                       subtitle: 'Proj. 12m (Active): $sym${arr.toStringAsFixed(0)}',
                       icon: Icons.trending_up_rounded,
-                      color: const Color(0xFFD4AF37),
+                      color: const Color(0xFFD1D5DB),
                       onTap: () => _showBreakdownDialog(
                         sym: sym,
                         targetCurr: targetCurr,
@@ -265,14 +265,14 @@ class _PlatformBillingScreenState extends State<PlatformBillingScreen> {
                             decoration: BoxDecoration(
                               color: Colors.white.withValues(alpha: 0.92),
                               borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.3)),
+                              border: Border.all(color: const Color(0xFFD1D5DB).withValues(alpha: 0.3)),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(pName, style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A))),
                                 const SizedBox(height: 6),
-                                Text('$sym${pRev.toStringAsFixed(0)}/mo', style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w900, color: const Color(0xFF047857))),
+                                Text('$sym${pRev.toStringAsFixed(0)}/mo', style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w900, color: const Color(0xFF2563EB))),
                                 Text('$pSubs active companies', style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B))),
                               ],
                             ),
@@ -308,7 +308,7 @@ class _PlatformBillingScreenState extends State<PlatformBillingScreen> {
                                 Text('${o['owner_name']}', style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)), maxLines: 1, overflow: TextOverflow.ellipsis),
                                 Text('$oAct Active · $oSusp Suspended', style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B))),
                                 const SizedBox(height: 8),
-                                Text('Collected: $sym${oCol.toStringAsFixed(0)}', style: GoogleFonts.robotoMono(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF047857))),
+                                Text('Collected: $sym${oCol.toStringAsFixed(0)}', style: GoogleFonts.robotoMono(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB))),
                                 Text('Due: $sym${oDue.toStringAsFixed(0)} · MRR: $sym${oMrr.toStringAsFixed(0)}/mo', style: GoogleFonts.robotoMono(fontSize: 11, fontWeight: FontWeight.w600, color: oDue > 0 ? const Color(0xFFDC2626) : const Color(0xFF475569))),
                               ],
                             ),
@@ -342,11 +342,11 @@ class _PlatformBillingScreenState extends State<PlatformBillingScreen> {
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            const Icon(Icons.check_circle_rounded, color: Color(0xFF047857), size: 20),
+                                            const Icon(Icons.check_circle_rounded, color: Color(0xFF2563EB), size: 20),
                                             const SizedBox(width: 8),
                                             Text(
                                               'All tenants are paid up — no pending dues.',
-                                              style: GoogleFonts.inter(color: const Color(0xFF047857), fontWeight: FontWeight.w600),
+                                              style: GoogleFonts.inter(color: const Color(0xFF2563EB), fontWeight: FontWeight.w600),
                                             ),
                                           ],
                                         ),
@@ -411,7 +411,7 @@ class _PlatformBillingScreenState extends State<PlatformBillingScreen> {
                                                   ),
                                                   child: Text(
                                                     isAct ? 'Active' : 'Suspended',
-                                                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: isAct ? const Color(0xFF047857) : const Color(0xFFDC2626)),
+                                                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: isAct ? const Color(0xFF2563EB) : const Color(0xFFDC2626)),
                                                   ),
                                                 ),
                                                 OutlinedButton.icon(
@@ -517,7 +517,7 @@ class _PlatformBillingScreenState extends State<PlatformBillingScreen> {
                                           children: [
                                             Text(
                                               amtPaid > 0 ? '$origSym ${amtPaid.toStringAsFixed(0)}' : 'DUE: $origSym ${rDue.toStringAsFixed(0)}',
-                                              style: GoogleFonts.robotoMono(fontSize: 12.5, fontWeight: FontWeight.w800, color: amtPaid > 0 ? const Color(0xFF047857) : const Color(0xFFDC2626)),
+                                              style: GoogleFonts.robotoMono(fontSize: 12.5, fontWeight: FontWeight.w800, color: amtPaid > 0 ? const Color(0xFF2563EB) : const Color(0xFFDC2626)),
                                             ),
                                             if (showFxLine)
                                               Text(
@@ -839,7 +839,7 @@ class _PlatformBillingScreenState extends State<PlatformBillingScreen> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.analytics_rounded, color: Color(0xFF047857)),
+                    const Icon(Icons.analytics_rounded, color: Color(0xFF2563EB)),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -892,7 +892,7 @@ class _PlatformBillingScreenState extends State<PlatformBillingScreen> {
                                   Column(
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
-                                      Text('Collected: $sym${oCol.toStringAsFixed(0)}', style: GoogleFonts.robotoMono(fontSize: 12, fontWeight: FontWeight.w800, color: const Color(0xFF047857))),
+                                      Text('Collected: $sym${oCol.toStringAsFixed(0)}', style: GoogleFonts.robotoMono(fontSize: 12, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB))),
                                       Text('Active MRR: $sym${oMrr.toStringAsFixed(0)}/mo', style: GoogleFonts.robotoMono(fontSize: 11, color: const Color(0xFF475569))),
                                     ],
                                   ),

@@ -107,7 +107,7 @@ class _TaskDetailExecutionScreenState extends State<TaskDetailExecutionScreen> {
                     margin: const EdgeInsets.only(top: 24),
                     padding: const EdgeInsets.only(top: 18),
                     decoration: const BoxDecoration(
-                      border: Border(top: BorderSide(color: Color(0x33D4AF37), width: 1)),
+                      border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1)),
                     ),
                     child: Wrap(
                       alignment: WrapAlignment.end,
@@ -248,7 +248,7 @@ class _TaskDetailExecutionScreenState extends State<TaskDetailExecutionScreen> {
                       margin: const EdgeInsets.only(top: 24),
                       padding: const EdgeInsets.only(top: 18),
                       decoration: const BoxDecoration(
-                        border: Border(top: BorderSide(color: Color(0x33D4AF37), width: 1)),
+                        border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1)),
                       ),
                       child: Wrap(
                         alignment: WrapAlignment.end,

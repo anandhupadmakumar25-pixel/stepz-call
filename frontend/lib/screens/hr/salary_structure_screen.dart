@@ -150,7 +150,7 @@ class _SalaryStructureScreenState extends State<SalaryStructureScreen> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF047857), foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2563EB), foregroundColor: Colors.white),
             onPressed: () {
               final total = double.tryParse(grossCtrl.text.trim()) ?? 0;
               if (total > 0) {
@@ -232,7 +232,7 @@ class _SalaryStructureScreenState extends State<SalaryStructureScreen> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(11),
-        borderSide: const BorderSide(color: Color(0xFF047857), width: 1.5),
+        borderSide: const BorderSide(color: Color(0xFF2563EB), width: 1.5),
       ),
     );
   }
@@ -537,7 +537,7 @@ class _SalaryStructureScreenState extends State<SalaryStructureScreen> {
                                 padding: const EdgeInsets.all(16),
                                 decoration: BoxDecoration(
                                   gradient: const LinearGradient(
-                                    colors: [Color(0xFF047857), Color(0xFF059669)],
+                                    colors: [Color(0xFF2563EB), Color(0xFF059669)],
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
                                   ),
@@ -569,7 +569,7 @@ class _SalaryStructureScreenState extends State<SalaryStructureScreen> {
                                 ),
                               ),
                               const SizedBox(height: 16),
-                              _summaryRow('Monthly Gross Earnings', '$_currency ${gross.toStringAsFixed(2)}', const Color(0xFF047857)),
+                              _summaryRow('Monthly Gross Earnings', '$_currency ${gross.toStringAsFixed(2)}', const Color(0xFF2563EB)),
                               const Divider(height: 20),
                               _summaryRow('Fixed Statutory Deductions', '- $_currency ${fixedDed.toStringAsFixed(2)}', const Color(0xFFB91C1C)),
                               const Divider(height: 20),

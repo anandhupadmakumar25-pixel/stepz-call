@@ -6,6 +6,7 @@ import '../../core/responsive/responsive_layout.dart';
 import '../../core/utils/region_detector.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_back_button.dart';
+import '../../core/widgets/credentials_delivery_dialog.dart';
 import '../../core/widgets/glass/app_background.dart';
 import '../../core/widgets/glass/glass_card.dart';
 import '../../core/widgets/glass/glass_text_field.dart';
@@ -184,12 +185,12 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
 
   Future<void> _submitEmployee() async {
     if (_firstNameCtrl.text.trim().isEmpty ||
-        (!_isEditMode && (_emailCtrl.text.trim().isEmpty || _passwordCtrl.text.isEmpty))) {
+        (!_isEditMode && _emailCtrl.text.trim().isEmpty)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(_isEditMode
               ? 'First name is required'
-              : 'First name, email, and password are required'),
+              : 'First name and email are required'),
           backgroundColor: AppColors.danger,
         ),
       );
@@ -198,7 +199,8 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
 
     setState(() => _isSubmitting = true);
     final empP = context.read<EmployeeProvider>();
-    final bool ok;
+    bool ok = false;
+    Map<String, dynamic>? createdRes;
     if (_isEditMode) {
       ok = await empP.updateEmployee(widget.employee!['id'], {
         'first_name': _firstNameCtrl.text.trim(),
@@ -219,9 +221,8 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
         'quotation_approver_id': _requireQuotationApproval ? _quotationApproverId : null,
       });
     } else {
-      ok = await empP.createEmployee({
+      createdRes = await empP.createEmployeeWithResult({
         'email': _emailCtrl.text.trim(),
-        'password': _passwordCtrl.text,
         'first_name': _firstNameCtrl.text.trim(),
         'last_name': _lastNameCtrl.text.trim(),
         'phone': _phoneCtrl.text.trim(),
@@ -253,20 +254,51 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
           'ifsc_iban': _ifscIbanCtrl.text.trim(),
         },
       });
+      ok = createdRes != null;
     }
     if (!mounted) return;
     setState(() => _isSubmitting = false);
 
     if (ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_isEditMode
-              ? 'Employee profile updated!'
-              : 'Employee onboarded successfully!'),
-          backgroundColor: AppColors.success,
-        ),
-      );
-      Navigator.pop(context, true);
+      if (_isEditMode) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Employee profile updated!'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+        Navigator.pop(context, true);
+      } else {
+        final empId = createdRes?['id']?.toString() ?? '';
+        final empEmail = createdRes?['email']?.toString() ?? _emailCtrl.text.trim();
+        final empName = createdRes?['full_name']?.toString() ??
+            '${_firstNameCtrl.text.trim()} ${_lastNameCtrl.text.trim()}'.trim();
+        final tempPwd = createdRes?['temp_password']?.toString() ?? '';
+        final emailSent = createdRes?['email_sent'] == true;
+        final emailError = createdRes?['email_error']?.toString() ?? '';
+
+        await showCredentialsDeliveryDialog(
+          context: context,
+          title: 'Employee Onboarded',
+          roleLabel: 'Employee',
+          recipientName: empName,
+          email: empEmail,
+          tempPassword: tempPwd,
+          emailSent: emailSent,
+          emailError: emailError,
+          companyName: context.read<AuthProvider>().currentUser?.companyName ?? '',
+          onResend: empId.isNotEmpty
+              ? (updatedEmail, customPwd) => empP.resetEmployeePassword(
+                    empId,
+                    email: updatedEmail,
+                    password: customPwd,
+                  )
+              : null,
+        );
+        if (mounted) {
+          Navigator.pop(context, true);
+        }
+      }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -1107,21 +1139,29 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
           ),
           if (!_isEditMode) ...[
             const SizedBox(height: 10),
-            GlassTextField(
-              label: 'Initial Password *',
-              hintText: 'Minimum 6 characters',
-              controller: _passwordCtrl,
-              obscureText: _obscurePassword,
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscurePassword
-                      ? Icons.visibility_off_rounded
-                      : Icons.visibility_rounded,
-                  size: 18,
-                  color: const Color(0xFF64748B),
-                ),
-                onPressed: () =>
-                    setState(() => _obscurePassword = !_obscurePassword),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFBFDBFE)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.mark_email_read_outlined,
+                      size: 18, color: Color(0xFF2563EB)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'A temporary password will be auto-generated and emailed to this employee automatically.',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        color: const Color(0xFF1E40AF),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ] else ...[
@@ -1184,7 +1224,7 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.calendar_today_rounded, size: 17, color: Color(0xFF047857)),
+                  const Icon(Icons.calendar_today_rounded, size: 17, color: Color(0xFF2563EB)),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -1344,7 +1384,7 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.access_time_rounded, size: 16, color: Color(0xFF047857)),
+                            const Icon(Icons.access_time_rounded, size: 16, color: Color(0xFF2563EB)),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
@@ -1476,7 +1516,7 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
                   ),
                   child: Text(
                     'Net: $sym ${net.toStringAsFixed(0)}/mo',
-                    style: GoogleFonts.robotoMono(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF047857)),
+                    style: GoogleFonts.robotoMono(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
                   ),
                 ),
             ],

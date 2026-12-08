@@ -626,7 +626,7 @@ class _HrPayrollScreenState extends State<HrPayrollScreen> {
                                 const SizedBox(height: 3),
                                 Text(
                                   'Due: ${slip['due_date'] ?? '-'} · Paid: ${slip['currency']} ${slip['paid_amount'] ?? 0} · Balance Due: ${slip['currency']} ${slip['balance_due'] ?? slip['net_pay']} · $payStatus',
-                                  style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w600, color: balDue > 0 ? const Color(0xFFB45309) : const Color(0xFF047857)),
+                                  style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w600, color: balDue > 0 ? const Color(0xFFB45309) : const Color(0xFF2563EB)),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(

@@ -522,7 +522,7 @@ class _MasterSuperAdminScreenState extends State<MasterSuperAdminScreen> {
                                     decoration: BoxDecoration(
                                       color: const Color(0xFFFEF3C7),
                                       borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(color: const Color(0xFFD4AF37)),
+                                      border: Border.all(color: const Color(0xFFD1D5DB)),
                                     ),
                                     child: Text(
                                       comp['plan_name'] ?? 'Starter',

@@ -72,7 +72,7 @@ class _QuotationDetailDialogState extends State<QuotationDetailDialog> {
 
     final String compName = (comp?.name.isNotEmpty == true)
         ? comp!.name
-        : ((authUser?.companyName?.isNotEmpty == true) ? authUser!.companyName! : 'Stepz Telecaller CRM');
+        : ((authUser?.companyName?.isNotEmpty == true) ? authUser!.companyName! : 'Total Desk');
     final compLogo = (comp?.logo.isNotEmpty == true)
         ? comp!.logo
         : (authUser?.companyLogo ?? '');
@@ -873,7 +873,7 @@ class _QuotationDetailDialogState extends State<QuotationDetailDialog> {
       fg = const Color(0xFFB45309);
     } else if (status == 'APPROVED' || status == 'ACCEPTED') {
       bg = const Color(0xFFD1FAE5);
-      fg = const Color(0xFF047857);
+      fg = const Color(0xFF2563EB);
     } else if (status == 'REJECTED') {
       bg = const Color(0xFFFEE2E2);
       fg = const Color(0xFFB91C1C);

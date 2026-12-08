@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../network/api_client.dart';
 
 /// Renders a corporate company logo from base64 data URI, plain base64, or network URL.
 /// Falls back smoothly to a premium corporate avatar with initial or business icon.
@@ -67,7 +68,7 @@ class CompanyLogoView extends StatelessWidget {
           errorBuilder: (_, __, ___) => _buildFallback(),
         );
       } else if (cleanLogo.startsWith('/media/') || cleanLogo.startsWith('media/')) {
-        final fullUrl = 'https://web-production-4e39b.up.railway.app${cleanLogo.startsWith('/') ? cleanLogo : '/$cleanLogo'}';
+        final fullUrl = '${ApiClient.serverOrigin}${cleanLogo.startsWith('/') ? cleanLogo : '/$cleanLogo'}';
         imageWidget = Image.network(
           fullUrl,
           fit: fit,
@@ -120,7 +121,7 @@ class CompanyLogoView extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFF0F766E), Color(0xFF047857), Color(0xFF065F46)],
+          colors: [Color(0xFF0F766E), Color(0xFF2563EB), Color(0xFF1D4ED8)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),

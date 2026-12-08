@@ -179,10 +179,15 @@ class CompanyProvider extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, dynamic>?> resetSuperAdminPassword(String superAdminId, {String? newPassword}) async {
+  Future<Map<String, dynamic>?> resetSuperAdminPassword(
+    String superAdminId, {
+    String? email,
+    String? newPassword,
+  }) async {
     try {
       final res = await ApiClient.post('/companies/super-admins/$superAdminId/reset-password/', {
-        if (newPassword != null && newPassword.isNotEmpty) 'password': newPassword,
+        if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+        if (newPassword != null && newPassword.trim().isNotEmpty) 'password': newPassword.trim(),
       });
       return res is Map<String, dynamic> ? res : {};
     } catch (e) {
@@ -294,7 +299,10 @@ class CompanyProvider extends ChangeNotifier {
         return {
           'company': newComp,
           'admin_email': res['admin_email'] ?? newComp.contactEmail,
+          'admin_username': res['admin_username'] ?? '',
           'temp_password': res['temp_password'] ?? data['admin_password'] ?? '',
+          'email_sent': res['email_sent'] == true,
+          'email_error': res['email_error'] ?? '',
         };
       }
       _isLoading = false;
@@ -449,9 +457,18 @@ class CompanyProvider extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, dynamic>?> resetCompanyAdminPassword(String companyId) async {
+  Future<Map<String, dynamic>?> resetCompanyAdminPassword(
+    String companyId, {
+    String? adminEmail,
+    String? password,
+  }) async {
     try {
-      final res = await ApiClient.post('/companies/$companyId/reset-password/', {});
+      final res = await ApiClient.post('/companies/$companyId/reset-password/', {
+        if (adminEmail != null && adminEmail.trim().isNotEmpty)
+          'admin_email': adminEmail.trim(),
+        if (password != null && password.trim().isNotEmpty)
+          'password': password.trim(),
+      });
       if (res is Map<String, dynamic>) {
         return res;
       }

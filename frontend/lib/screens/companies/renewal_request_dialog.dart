@@ -609,7 +609,7 @@ class _ApproveRenewalRequestDialogState extends State<ApproveRenewalRequestDialo
                   padding: const EdgeInsets.all(20),
                   decoration: const BoxDecoration(
                     gradient: LinearGradient(
-                      colors: [Color(0xFF047857), Color(0xFF059669)],
+                      colors: [Color(0xFF2563EB), Color(0xFF059669)],
                     ),
                     borderRadius: BorderRadius.only(
                       topLeft: Radius.circular(20),

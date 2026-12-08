@@ -1281,7 +1281,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                         style: GoogleFonts.inter(
                                           fontSize: 9.5,
                                           fontWeight: FontWeight.w800,
-                                          color: _createAsInvoice ? const Color(0xFF047857) : const Color(0xFFB45309),
+                                          color: _createAsInvoice ? const Color(0xFF2563EB) : const Color(0xFFB45309),
                                         ),
                                       ),
                                     ),
@@ -1925,7 +1925,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                   ),
                                 ElevatedButton.icon(
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF047857),
+                                    backgroundColor: const Color(0xFF2563EB),
                                     foregroundColor: Colors.white,
                                     elevation: 0,
                                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -2717,7 +2717,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                               final nav = Navigator.of(context);
                               final authUser = context.read<AuthProvider>().currentUser;
                               final comp = context.read<CompanyProvider>().activeCompanyDetail;
-                              final String compName = comp?.name.isNotEmpty == true ? comp!.name : ((authUser?.companyName?.isNotEmpty == true) ? authUser!.companyName! : 'Stepz Telecaller CRM');
+                              final String compName = comp?.name.isNotEmpty == true ? comp!.name : ((authUser?.companyName?.isNotEmpty == true) ? authUser!.companyName! : 'Total Desk');
                               if (_createAsInvoice) {
                                 final inv = await _saveInvoice();
                                 if (inv != null) {
@@ -2772,7 +2772,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                               final nav = Navigator.of(context);
                               final authUser = context.read<AuthProvider>().currentUser;
                               final comp = context.read<CompanyProvider>().activeCompanyDetail;
-                              final String compName = comp?.name.isNotEmpty == true ? comp!.name : ((authUser?.companyName?.isNotEmpty == true) ? authUser!.companyName! : 'Stepz Telecaller CRM');
+                              final String compName = comp?.name.isNotEmpty == true ? comp!.name : ((authUser?.companyName?.isNotEmpty == true) ? authUser!.companyName! : 'Total Desk');
                               final compPhone = comp?.contactPhone.isNotEmpty == true ? comp!.contactPhone : authUser?.companyPhone;
                               final compEmail = comp?.contactEmail.isNotEmpty == true ? comp!.contactEmail : authUser?.companyEmail;
                               final compAddress = comp?.address.isNotEmpty == true ? comp!.address : authUser?.companyAddress;
@@ -2981,7 +2981,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                             color: const Color(0xFFECFDF5),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: const Icon(Icons.inventory_2_rounded, color: Color(0xFF047857), size: 20),
+                          child: const Icon(Icons.inventory_2_rounded, color: Color(0xFF2563EB), size: 20),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -3072,7 +3072,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                     children: [
                                       Text(
                                         '$_currency ${p.unitPrice.toStringAsFixed(2)}',
-                                        style: GoogleFonts.robotoMono(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF047857)),
+                                        style: GoogleFonts.robotoMono(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB)),
                                       ),
                                       Text(
                                         'Tap to select',

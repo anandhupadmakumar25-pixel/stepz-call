@@ -98,7 +98,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
         final effectiveTextColor = widget.textColor ?? const Color(0xFF0F172A);
         final effectiveLabelColor = hasError
             ? const Color(0xFFDC2626)
-            : (_isFocused ? (widget.focusedBorderColor ?? const Color(0xFF047857)) : (widget.labelColor ?? const Color(0xFF334155)));
+            : (_isFocused ? (widget.focusedBorderColor ?? const Color(0xFF2563EB)) : (widget.labelColor ?? const Color(0xFF334155)));
         final effectiveHintColor = widget.hintColor ?? const Color(0xFF94A3B8);
         final effectiveFillColor = hasError
             ? const Color(0xFFFFF1F2)
@@ -106,7 +106,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
         final effectiveBorderColor = hasError
             ? const Color(0xFFEF4444)
             : (_isFocused
-                ? (widget.focusedBorderColor ?? const Color(0xFF047857))
+                ? (widget.focusedBorderColor ?? const Color(0xFF2563EB))
                 : (widget.borderColor ?? const Color(0xFFCBD5E1)));
 
         return Column(
@@ -142,7 +142,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
                         color: hasError
                             ? const Color(0xFFEF4444).withValues(alpha: 0.12)
                             : (_isFocused
-                                ? const Color(0xFF047857).withValues(alpha: 0.12)
+                                ? const Color(0xFF2563EB).withValues(alpha: 0.12)
                                 : Colors.black.withValues(alpha: 0.03)),
                         blurRadius: _isFocused || hasError ? 8 : 3,
                         offset: const Offset(0, 2),
@@ -162,7 +162,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
                     onSubmitted: widget.onSubmitted,
                     maxLines: widget.maxLines,
                     enabled: widget.enabled,
-                    cursorColor: hasError ? const Color(0xFFDC2626) : const Color(0xFF047857),
+                    cursorColor: hasError ? const Color(0xFFDC2626) : const Color(0xFF2563EB),
                     style: GoogleFonts.inter(
                       fontSize: 13,
                       color: effectiveTextColor,
@@ -180,7 +180,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
                               data: IconThemeData(
                                 color: hasError
                                     ? const Color(0xFFDC2626)
-                                    : (_isFocused ? const Color(0xFF047857) : const Color(0xFF64748B)),
+                                    : (_isFocused ? const Color(0xFF2563EB) : const Color(0xFF64748B)),
                                 size: 18,
                               ),
                               child: widget.prefixIcon!,

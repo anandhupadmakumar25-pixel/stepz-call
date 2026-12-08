@@ -176,7 +176,7 @@ class _DocumentTemplatesTabState extends State<DocumentTemplatesTab> {
                                   ),
                                   child: Text(
                                     'Custom Layout (${tpl.layout.canvasElements.length} layers)',
-                                    style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w700, color: const Color(0xFF047857)),
+                                    style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
                                   ),
                                 ),
                             ],

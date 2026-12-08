@@ -163,7 +163,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
                       Container(
                         padding: const EdgeInsets.only(top: 14),
                         decoration: const BoxDecoration(
-                          border: Border(top: BorderSide(color: Color(0x33D4AF37), width: 1.0)),
+                          border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0)),
                         ),
                         child: Wrap(
                           alignment: WrapAlignment.end,

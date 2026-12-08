@@ -40,7 +40,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
   void _printInvoiceWithBranding(InvoiceModel invoice) {
     final authUser = context.read<AuthProvider>().currentUser;
     final comp = context.read<CompanyProvider>().activeCompanyDetail;
-    final String name = comp?.name.isNotEmpty == true ? comp!.name : ((authUser?.companyName?.isNotEmpty == true) ? authUser!.companyName! : 'Stepz Telecaller CRM');
+    final String name = comp?.name.isNotEmpty == true ? comp!.name : ((authUser?.companyName?.isNotEmpty == true) ? authUser!.companyName! : 'Total Desk');
     ActionLoader.run(
       context,
       message: 'Generating Invoice PDF...',
@@ -60,7 +60,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
   void _printQuotationWithBranding(QuotationModel quotation) {
     final authUser = context.read<AuthProvider>().currentUser;
     final comp = context.read<CompanyProvider>().activeCompanyDetail;
-    final String name = comp?.name.isNotEmpty == true ? comp!.name : ((authUser?.companyName?.isNotEmpty == true) ? authUser!.companyName! : 'Stepz Telecaller CRM');
+    final String name = comp?.name.isNotEmpty == true ? comp!.name : ((authUser?.companyName?.isNotEmpty == true) ? authUser!.companyName! : 'Total Desk');
     ActionLoader.run(
       context,
       message: 'Generating Quotation PDF...',
@@ -241,7 +241,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                                       text: 'New Quotation',
                                       icon: Icons.add_rounded,
                                       height: 40,
-                                      gradient: const LinearGradient(colors: [Color(0xFF059669), Color(0xFF047857)]),
+                                      gradient: const LinearGradient(colors: [Color(0xFF059669), Color(0xFF2563EB)]),
                                       onPressed: () {
                                         Navigator.push(
                                           context,
@@ -334,7 +334,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                                     text: 'New Quotation',
                                     icon: Icons.add_rounded,
                                     height: 40,
-                                    gradient: const LinearGradient(colors: [Color(0xFF059669), Color(0xFF047857)]),
+                                    gradient: const LinearGradient(colors: [Color(0xFF059669), Color(0xFF2563EB)]),
                                     onPressed: () {
                                       Navigator.push(
                                         context,
@@ -913,7 +913,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
             : const Color(0xFFFEE2E2);
 
     Color badgeFg = isPaid
-        ? const Color(0xFF047857)
+        ? const Color(0xFF2563EB)
         : isPartial
             ? const Color(0xFFB45309)
             : const Color(0xFFB91C1C);
@@ -1003,7 +1003,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                     ),
                     child: Text(
                       'FIXED PRICE',
-                      style: GoogleFonts.inter(fontSize: 7.5, fontWeight: FontWeight.w800, color: const Color(0xFF047857)),
+                      style: GoogleFonts.inter(fontSize: 7.5, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB)),
                     ),
                   ),
                   Text('${PlanModel.getSymbolForCurrency(invoice.currency)} ${invoice.grandTotal.toStringAsFixed(2)}', style: GoogleFonts.robotoMono(fontSize: isMobile ? 14 : 16, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))),
@@ -1209,7 +1209,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                     : const Color(0xFFEFF6FF);
 
     Color badgeFg = isConverted
-        ? const Color(0xFF047857)
+        ? const Color(0xFF2563EB)
         : isAccepted
             ? const Color(0xFF15803D)
             : isPendingApproval

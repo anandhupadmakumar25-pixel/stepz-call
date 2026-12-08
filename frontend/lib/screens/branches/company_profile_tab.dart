@@ -125,16 +125,16 @@ class _CompanyProfileTabState extends State<CompanyProfileTab> {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF047857).withValues(alpha: 0.12),
+                                  color: const Color(0xFF2563EB).withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: const Color(0xFF047857).withValues(alpha: 0.3)),
+                                  border: Border.all(color: const Color(0xFF2563EB).withValues(alpha: 0.3)),
                                 ),
                                 child: Text(
                                   comp.status.toUpperCase(),
                                   style: GoogleFonts.inter(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w800,
-                                    color: const Color(0xFF047857),
+                                    color: const Color(0xFF2563EB),
                                   ),
                                 ),
                               ),

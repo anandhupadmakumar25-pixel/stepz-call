@@ -307,7 +307,7 @@ class _LeadDirectoryScreenState extends State<LeadDirectoryScreen> {
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: Color(0xFF047857), width: 1.5),
+                              borderSide: const BorderSide(color: Color(0xFF2563EB), width: 1.5),
                             ),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                             isDense: true,

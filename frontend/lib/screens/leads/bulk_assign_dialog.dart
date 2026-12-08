@@ -417,7 +417,7 @@ class _BulkAssignDialogState extends State<BulkAssignDialog> {
                 margin: const EdgeInsets.only(top: 18),
                 padding: const EdgeInsets.only(top: 16),
                 decoration: const BoxDecoration(
-                  border: Border(top: BorderSide(color: Color(0x33D4AF37), width: 1)),
+                  border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1)),
                 ),
                 child: Wrap(
                   alignment: WrapAlignment.end,

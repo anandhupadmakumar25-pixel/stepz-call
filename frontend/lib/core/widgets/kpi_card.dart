@@ -55,7 +55,7 @@ class _KpiCardState extends State<KpiCard> {
             ),
             if (_isHovered)
               BoxShadow(
-                color: const Color(0xFFD4AF37).withValues(alpha: 0.18),
+                color: const Color(0xFFD1D5DB).withValues(alpha: 0.18),
                 blurRadius: 18,
                 spreadRadius: 1,
               ),
@@ -82,8 +82,8 @@ class _KpiCardState extends State<KpiCard> {
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
                     color: _isHovered
-                        ? const Color(0xFFD4AF37).withValues(alpha: 0.70)
-                        : const Color(0xFFD4AF37).withValues(alpha: 0.30),
+                        ? const Color(0xFFD1D5DB).withValues(alpha: 0.70)
+                        : const Color(0xFFD1D5DB).withValues(alpha: 0.30),
                     width: _isHovered ? 1.3 : 1.0,
                   ),
                 ),
@@ -171,13 +171,13 @@ class _KpiCardState extends State<KpiCard> {
                               ),
                               decoration: BoxDecoration(
                                 color: (widget.isTrendPositive
-                                        ? const Color(0xFF047857)
+                                        ? const Color(0xFF2563EB)
                                         : const Color(0xFFDC2626))
                                     .withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(6),
                                 border: Border.all(
                                   color: (widget.isTrendPositive
-                                          ? const Color(0xFF047857)
+                                          ? const Color(0xFF2563EB)
                                           : const Color(0xFFDC2626))
                                       .withValues(alpha: 0.30),
                                 ),
@@ -191,7 +191,7 @@ class _KpiCardState extends State<KpiCard> {
                                         : Icons.arrow_downward_rounded,
                                     size: 11,
                                     color: widget.isTrendPositive
-                                        ? const Color(0xFF047857)
+                                        ? const Color(0xFF2563EB)
                                         : const Color(0xFFDC2626),
                                   ),
                                   const SizedBox(width: 3),
@@ -201,7 +201,7 @@ class _KpiCardState extends State<KpiCard> {
                                       fontSize: 10,
                                       fontWeight: FontWeight.w700,
                                       color: widget.isTrendPositive
-                                          ? const Color(0xFF047857)
+                                          ? const Color(0xFF2563EB)
                                           : const Color(0xFFDC2626),
                                     ),
                                   ),

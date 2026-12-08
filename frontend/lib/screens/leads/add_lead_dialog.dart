@@ -354,7 +354,7 @@ class _AddLeadDialogState extends State<AddLeadDialog> {
                     decoration: BoxDecoration(
                       color: const Color(0xFFF8FAFC),
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.25)),
+                      border: Border.all(color: const Color(0xFFD1D5DB).withValues(alpha: 0.25)),
                       boxShadow: [
                         BoxShadow(
                           color: const Color(0xFF0F172A).withValues(alpha: 0.03),

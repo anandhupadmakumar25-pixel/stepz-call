@@ -12,6 +12,7 @@ local_settings.py
 .env
 media/
 staticfiles/
+backend/frontend_web/
 
 # Flutter / Dart
 frontend/.dart_tool/

@@ -57,7 +57,7 @@ class TelecallerCrmApp extends StatelessWidget {
           return Consumer<AuthProvider>(
             builder: (context, auth, _) {
               return MaterialApp(
-                title: 'Telecaller CRM SaaS',
+                title: 'Total Desk',
                 debugShowCheckedModeBanner: false,
                 theme: AppTheme.lightTheme,
                 home: auth.isLoading

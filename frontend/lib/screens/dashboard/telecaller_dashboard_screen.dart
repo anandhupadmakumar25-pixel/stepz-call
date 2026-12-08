@@ -54,7 +54,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
   Color _getOutcomeColor(String outcome) {
     final upper = outcome.toUpperCase();
     if (upper.contains('INTERESTED') || upper.contains('QUALIFIED')) {
-      return const Color(0xFF047857); // Emerald
+      return const Color(0xFF2563EB); // Emerald
     } else if (upper.contains('CALLBACK')) {
       return const Color(0xFFD97706); // Amber
     } else if (upper.contains('BUSY') || upper.contains('NO_ANSWER')) {
@@ -112,11 +112,11 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
     final remainingCalls = (dash.telecallerDailyTarget - dash.telecallerCallsToday).clamp(0, 9999);
 
     final userName = user?.fullName.isNotEmpty == true ? user!.fullName : 'Telecaller';
-    final companyName = user?.companyName ?? 'Telecaller CRM';
+    final companyName = user?.companyName ?? 'Total Desk';
     final branchName = user?.branchName;
 
     return RefreshIndicator(
-      color: const Color(0xFF047857),
+      color: const Color(0xFF2563EB),
       backgroundColor: Colors.white,
       onRefresh: () async {
         _loadData();
@@ -303,7 +303,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
           decoration: BoxDecoration(
-            color: active ? const Color(0xFF047857) : Colors.transparent,
+            color: active ? const Color(0xFF2563EB) : Colors.transparent,
             borderRadius: BorderRadius.circular(9),
           ),
           child: Row(
@@ -360,7 +360,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                       icon: Icons.assignment_turned_in_rounded,
                       height: 40,
                       gradient: const LinearGradient(
-                        colors: [Color(0xFF047857), Color(0xFF059669)],
+                        colors: [Color(0xFF2563EB), Color(0xFF059669)],
                       ),
                       onPressed: () {
                         Navigator.push(
@@ -388,7 +388,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     borderRadius: 12,
                     gradient: const LinearGradient(
-                      colors: [Color(0xFF047857), Color(0xFF059669)],
+                      colors: [Color(0xFF2563EB), Color(0xFF059669)],
                     ),
                     onPressed: () {
                       Navigator.push(
@@ -411,14 +411,14 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
           height: 48,
           decoration: BoxDecoration(
             gradient: const LinearGradient(
-              colors: [Color(0xFF047857), Color(0xFF10B981)],
+              colors: [Color(0xFF2563EB), Color(0xFF10B981)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
             borderRadius: BorderRadius.circular(14),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF047857).withValues(alpha: 0.25),
+                color: const Color(0xFF2563EB).withValues(alpha: 0.25),
                 blurRadius: 12,
                 offset: const Offset(0, 4),
               ),
@@ -473,7 +473,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                           style: GoogleFonts.inter(
                             fontSize: 9.5,
                             fontWeight: FontWeight.w800,
-                            color: const Color(0xFF047857),
+                            color: const Color(0xFF2563EB),
                           ),
                         ),
                       ],
@@ -539,7 +539,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: const Color(0xFFA7F3D0)),
                       ),
-                      child: const Icon(Icons.bolt_rounded, color: Color(0xFF047857), size: 18),
+                      child: const Icon(Icons.bolt_rounded, color: Color(0xFF2563EB), size: 18),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -579,14 +579,14 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.check_circle_rounded, size: 13, color: targetPct >= 1.0 ? const Color(0xFF047857) : const Color(0xFF2563EB)),
+                    Icon(Icons.check_circle_rounded, size: 13, color: targetPct >= 1.0 ? const Color(0xFF2563EB) : const Color(0xFF2563EB)),
                     const SizedBox(width: 4),
                     Text(
                       '${(targetPct * 100).toInt()}% Done',
                       style: GoogleFonts.inter(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w800,
-                        color: targetPct >= 1.0 ? const Color(0xFF047857) : const Color(0xFF2563EB),
+                        color: targetPct >= 1.0 ? const Color(0xFF2563EB) : const Color(0xFF2563EB),
                       ),
                     ),
                   ],
@@ -635,7 +635,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                   style: GoogleFonts.inter(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
-                    color: remainingCalls == 0 ? const Color(0xFF047857) : const Color(0xFF334155),
+                    color: remainingCalls == 0 ? const Color(0xFF2563EB) : const Color(0xFF334155),
                   ),
                 ),
               ),
@@ -655,7 +655,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                 child: Container(
                   decoration: const BoxDecoration(
                     gradient: LinearGradient(
-                      colors: [Color(0xFF047857), Color(0xFF10B981)],
+                      colors: [Color(0xFF2563EB), Color(0xFF10B981)],
                     ),
                   ),
                 ),
@@ -679,7 +679,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                 icon: Icons.thumb_up_alt_outlined,
                 label: 'Interested Leads',
                 value: '${dash.telecallerInterestedCount} converted',
-                color: const Color(0xFF047857),
+                color: const Color(0xFF2563EB),
               ),
               _buildMicroMetric(
                 icon: Icons.speed_rounded,
@@ -773,10 +773,10 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
         subtitle: dash.telecallerCallbacksOverdue > 0 ? 'Immediate action required' : 'No overdue calls',
         icon: Icons.warning_amber_rounded,
         badge: dash.telecallerCallbacksOverdue > 0 ? 'Action Req' : 'Zero',
-        badgeColor: dash.telecallerCallbacksOverdue > 0 ? const Color(0xFFDC2626) : const Color(0xFF047857),
+        badgeColor: dash.telecallerCallbacksOverdue > 0 ? const Color(0xFFDC2626) : const Color(0xFF2563EB),
         accentGradient: dash.telecallerCallbacksOverdue > 0
             ? const [Color(0xFFDC2626), Color(0xFFF87171)]
-            : const [Color(0xFF047857), Color(0xFF10B981)],
+            : const [Color(0xFF2563EB), Color(0xFF10B981)],
         onTap: () {
           Navigator.push(
             context,
@@ -960,7 +960,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(colors: [Color(0xFF047857), Color(0xFF10B981)]),
+                        gradient: const LinearGradient(colors: [Color(0xFF2563EB), Color(0xFF10B981)]),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: const Icon(Icons.playlist_play_rounded, size: 20, color: Colors.white),
@@ -990,7 +990,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                                 ),
                                 child: Text(
                                   '${allLeads.length} Total',
-                                  style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w800, color: const Color(0xFF047857)),
+                                  style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB)),
                                 ),
                               ),
                             ],
@@ -1017,8 +1017,8 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                icon: const Icon(Icons.arrow_forward_rounded, size: 14, color: Color(0xFF047857)),
-                label: Text('All Leads', style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF047857))),
+                icon: const Icon(Icons.arrow_forward_rounded, size: 14, color: Color(0xFF2563EB)),
+                label: Text('All Leads', style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB))),
               ),
             ],
           ),
@@ -1106,9 +1106,9 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF047857) : const Color(0xFFF1F5F9),
+          color: isSelected ? const Color(0xFF2563EB) : const Color(0xFFF1F5F9),
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: isSelected ? const Color(0xFF047857) : const Color(0xFFE2E8F0)),
+          border: Border.all(color: isSelected ? const Color(0xFF2563EB) : const Color(0xFFE2E8F0)),
         ),
         child: Text(
           label,
@@ -1141,10 +1141,10 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
               children: [
                 CircleAvatar(
                   radius: 17,
-                  backgroundColor: const Color(0xFF047857).withValues(alpha: 0.12),
+                  backgroundColor: const Color(0xFF2563EB).withValues(alpha: 0.12),
                   child: Text(
                     lead.fullName.isNotEmpty ? lead.fullName[0].toUpperCase() : 'L',
-                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF047857)),
+                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB)),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1221,7 +1221,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(vertical: 7),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF047857),
+                        color: const Color(0xFF2563EB),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
@@ -1375,10 +1375,10 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
         children: [
           CircleAvatar(
             radius: 18,
-            backgroundColor: const Color(0xFF047857).withValues(alpha: 0.12),
+            backgroundColor: const Color(0xFF2563EB).withValues(alpha: 0.12),
             child: Text(
               lead.fullName.isNotEmpty ? lead.fullName[0].toUpperCase() : 'L',
-              style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: const Color(0xFF047857)),
+              style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
             ),
           ),
           const SizedBox(width: 12),
@@ -1426,7 +1426,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
               IconButton(
                 style: IconButton.styleFrom(
                   backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.12),
-                  foregroundColor: const Color(0xFF047857),
+                  foregroundColor: const Color(0xFF2563EB),
                   padding: const EdgeInsets.all(8),
                   minimumSize: const Size(34, 34),
                 ),
@@ -1589,7 +1589,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: Text('View All', style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF047857))),
+                child: Text('View All', style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB))),
               ),
             ],
           ),
@@ -1675,7 +1675,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF047857),
+                            color: const Color(0xFF2563EB),
                             borderRadius: BorderRadius.circular(7),
                           ),
                           child: Text(
@@ -1728,7 +1728,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: const Color(0xFFA7F3D0)),
                       ),
-                      child: const Icon(Icons.history_rounded, size: 18, color: Color(0xFF047857)),
+                      child: const Icon(Icons.history_rounded, size: 18, color: Color(0xFF2563EB)),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -1763,7 +1763,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                 ),
                 child: Text(
                   'TODAY',
-                  style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w800, color: const Color(0xFF047857)),
+                  style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB)),
                 ),
               ),
             ],

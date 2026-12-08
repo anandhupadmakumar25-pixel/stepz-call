@@ -6,6 +6,7 @@ import '../../core/widgets/glass/glass_card.dart';
 import '../../core/widgets/glass/gradient_button.dart';
 import '../../core/widgets/glass/animated_status_badge.dart';
 import '../../core/widgets/app_back_button.dart';
+import '../../core/widgets/credentials_delivery_dialog.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../routes/app_routes.dart';
 import '../../providers/employee_provider.dart';
@@ -52,6 +53,69 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _confirmAndResetEmployeePassword(Map<String, dynamic> emp) async {
+    final empId = emp['id']?.toString() ?? '';
+    final empName = emp['full_name']?.toString() ?? 'Employee';
+    final empEmail = emp['email']?.toString() ?? '';
+    if (empId.isEmpty) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset Employee Password?'),
+        content: Text(
+          'A new temporary password will be generated and emailed to $empName ($empEmail).',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFD97706),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Reset & Email'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final empProvider = context.read<EmployeeProvider>();
+    final res = await empProvider.resetEmployeePassword(empId);
+    if (!mounted) return;
+
+    if (res['error'] != null && res['temp_password'] == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['error'].toString()),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
+
+    await showCredentialsDeliveryDialog(
+      context: context,
+      title: 'Employee Password Reset',
+      roleLabel: (emp['role']?.toString() == 'MANAGER') ? 'Manager' : 'Employee',
+      recipientName: res['full_name']?.toString() ?? empName,
+      email: res['email']?.toString() ?? empEmail,
+      tempPassword: res['temp_password']?.toString() ?? '',
+      emailSent: res['email_sent'] == true,
+      emailError: res['email_error']?.toString() ?? '',
+      companyName: context.read<AuthProvider>().currentUser?.companyName ?? '',
+      onResend: (updatedEmail, customPwd) => empProvider.resetEmployeePassword(
+        empId,
+        email: updatedEmail,
+        password: customPwd,
+      ),
+    );
   }
 
   void _showEmployeeActivityDialog(Map<String, dynamic> emp) {
@@ -507,6 +571,12 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
                                             }
                                           },
                                         ),
+                                        if (context.watch<AuthProvider>().currentUser?.hasPermission('employees.edit') ?? false)
+                                          IconButton(
+                                            icon: const Icon(Icons.lock_reset_rounded, color: Color(0xFFD97706), size: 18),
+                                            tooltip: 'Reset Password',
+                                            onPressed: () => _confirmAndResetEmployeePassword(emp),
+                                          ),
                                         if (emp['id']?.toString() != context.read<AuthProvider>().currentUser?.id)
                                           IconButton(
                                             icon: Icon(

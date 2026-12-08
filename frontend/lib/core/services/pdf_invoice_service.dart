@@ -243,7 +243,7 @@ class PdfInvoiceService {
 
   static Future<Uint8List> generateQuotationPdf(
     QuotationModel quotation, {
-    String companyName = 'Stepz Telecaller CRM',
+    String companyName = 'Total Desk',
     String? companyPhone,
     String? companyEmail,
     String? companyAddress,
@@ -683,7 +683,7 @@ class PdfInvoiceService {
 
   static Future<Uint8List> generateInvoicePdf(
     InvoiceModel invoice, {
-    String companyName = 'Stepz Telecaller CRM',
+    String companyName = 'Total Desk',
     String? companyPhone,
     String? companyEmail,
     String? companyAddress,
@@ -1157,7 +1157,7 @@ class PdfInvoiceService {
   /// Print or preview quotation
   static Future<void> printQuotation(
     QuotationModel quotation, {
-    String companyName = 'Stepz Telecaller CRM',
+    String companyName = 'Total Desk',
     String? companyPhone,
     String? companyEmail,
     String? companyAddress,
@@ -1185,7 +1185,7 @@ class PdfInvoiceService {
   /// Share quotation PDF file
   static Future<void> shareQuotationPdf(
     QuotationModel quotation, {
-    String companyName = 'Stepz Telecaller CRM',
+    String companyName = 'Total Desk',
     String? companyPhone,
     String? companyEmail,
     String? companyAddress,
@@ -1211,7 +1211,7 @@ class PdfInvoiceService {
   /// Print or preview invoice
   static Future<void> printInvoice(
     InvoiceModel invoice, {
-    String companyName = 'Stepz Telecaller CRM',
+    String companyName = 'Total Desk',
     String? companyPhone,
     String? companyEmail,
     String? companyAddress,
@@ -1237,7 +1237,7 @@ class PdfInvoiceService {
   /// Share invoice PDF file
   static Future<void> shareInvoicePdf(
     InvoiceModel invoice, {
-    String companyName = 'Stepz Telecaller CRM',
+    String companyName = 'Total Desk',
     String? companyPhone,
     String? companyEmail,
     String? companyAddress,
@@ -1261,7 +1261,7 @@ class PdfInvoiceService {
   /// Launch WhatsApp with pre-filled message for Quotation
   static Future<bool> shareQuotationToWhatsApp(
     QuotationModel quotation, {
-    String companyName = 'Stepz Telecaller CRM',
+    String companyName = 'Total Desk',
     String defaultCountryCode = '+91',
   }) async {
     final cleanPhone = quotation.customerPhone.replaceAll(RegExp(r'[^0-9]'), '');
@@ -1301,7 +1301,7 @@ Thank you!''';
   /// Launch WhatsApp with pre-filled message for Invoice / Bill
   static Future<bool> shareInvoiceToWhatsApp(
     InvoiceModel invoice, {
-    String companyName = 'Stepz Telecaller CRM',
+    String companyName = 'Total Desk',
     String defaultCountryCode = '+91',
   }) async {
     final cleanPhone = invoice.customerPhone.replaceAll(RegExp(r'[^0-9]'), '');
@@ -1772,7 +1772,7 @@ For any support, feel free to reply directly to this message.''';
   /// Print or preview Receipt Voucher
   static Future<void> printReceiptVoucher(
     ReceiptVoucherModel voucher, {
-    String companyName = 'Stepz Telecaller CRM',
+    String companyName = 'Total Desk',
     String? companyPhone,
     String? companyEmail,
     String? companyAddress,
@@ -1798,7 +1798,7 @@ For any support, feel free to reply directly to this message.''';
   /// Share Receipt Voucher PDF file
   static Future<void> shareReceiptVoucherPdf(
     ReceiptVoucherModel voucher, {
-    String companyName = 'Stepz Telecaller CRM',
+    String companyName = 'Total Desk',
     String? companyPhone,
     String? companyEmail,
     String? companyAddress,
@@ -1822,7 +1822,7 @@ For any support, feel free to reply directly to this message.''';
   /// Launch WhatsApp with pre-filled message for Receipt Voucher
   static Future<bool> shareReceiptVoucherToWhatsApp(
     ReceiptVoucherModel voucher, {
-    String companyName = 'Stepz Telecaller CRM',
+    String companyName = 'Total Desk',
   }) async {
     final curr = voucher.currency.isNotEmpty ? voucher.currency : 'INR';
     final message = '''Official Payment Receipt Voucher - *$companyName*

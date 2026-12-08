@@ -93,7 +93,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: RefreshIndicator(
-        color: const Color(0xFF047857),
+        color: const Color(0xFF2563EB),
         onRefresh: _loadDashboardData,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -246,7 +246,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           icon: Icon(
             Icons.refresh_rounded,
             size: 16,
-            color: isLoading ? const Color(0xFF94A3B8) : const Color(0xFF047857),
+            color: isLoading ? const Color(0xFF94A3B8) : const Color(0xFF2563EB),
           ),
           label: Text(
             'Refresh',

@@ -114,7 +114,7 @@ class _AnimatedStatCardState extends State<AnimatedStatCard> with SingleTickerPr
                 spreadRadius: 1,
               ),
             BoxShadow(
-              color: const Color(0xFFD4AF37).withValues(alpha: _isHovered ? 0.15 : 0.06),
+              color: const Color(0xFFD1D5DB).withValues(alpha: _isHovered ? 0.15 : 0.06),
               blurRadius: 1,
               spreadRadius: 0.5,
               offset: const Offset(0, -1),
@@ -132,7 +132,7 @@ class _AnimatedStatCardState extends State<AnimatedStatCard> with SingleTickerPr
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
                   color: _isHovered
-                      ? const Color(0xFFD4AF37).withValues(alpha: 0.5)
+                      ? const Color(0xFFD1D5DB).withValues(alpha: 0.5)
                       : const Color(0xFFE2E8F0),
                   width: _isHovered ? 1.2 : 1.0,
                 ),

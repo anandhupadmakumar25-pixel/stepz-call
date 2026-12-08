@@ -483,7 +483,7 @@ class _EmployeeActivityDetailDialogState extends State<EmployeeActivityDetailDia
                         side: const BorderSide(color: Color(0xFFCBD5E1)),
                       ),
                       icon: const Icon(Icons.history_rounded, size: 16, color: Color(0xFF059669)),
-                      label: Text('Open in Call Logs Hub', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF047857))),
+                      label: Text('Open in Call Logs Hub', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB))),
                       onPressed: () {
                         Navigator.push(
                           context,

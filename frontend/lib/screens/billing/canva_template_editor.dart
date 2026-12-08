@@ -260,7 +260,7 @@ class _CanvaTemplateEditorState extends State<CanvaTemplateEditor> {
             icon: const Icon(Icons.auto_awesome_rounded, size: 15),
             label: const Text('Load Standard Layout', style: TextStyle(fontSize: 11.5)),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF047857),
+              backgroundColor: const Color(0xFF2563EB),
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             ),
@@ -955,7 +955,7 @@ class _CanvaTemplateEditorState extends State<CanvaTemplateEditor> {
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.add_circle_rounded, color: Color(0xFF047857)),
+                    icon: const Icon(Icons.add_circle_rounded, color: Color(0xFF2563EB)),
                     onPressed: () {
                       final col = _customColCtrl.text.trim();
                       if (col.isEmpty) return;

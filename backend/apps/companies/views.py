@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from django.db import transaction
 from django.contrib.auth import get_user_model
 from django.db.models import Sum, Count, Q
+from apps.accounts.email_service import send_credentials_email
 from apps.companies.models import (
     Company,
     Plan,
@@ -224,12 +225,28 @@ class CompanyListCreateView(views.APIView):
                     notes=pay_notes,
                 )
 
+        email_sent, email_error = send_credentials_email(
+            recipient_email=admin_email,
+            full_name=admin_user.full_name,
+            role='COMPANY_ADMIN',
+            password=admin_password,
+            company_name=company.name,
+            username=admin_username or '',
+            is_reset=False,
+        )
+
         return Response({
             "company": CompanySerializer(company).data,
             "admin_email": admin_email,
             "admin_username": admin_username or '',
             "temp_password": admin_password,
-            "message": "Company tenant provisioned successfully with generated admin credentials."
+            "email_sent": email_sent,
+            "email_error": email_error or '',
+            "message": (
+                "Company tenant provisioned and credentials emailed to admin."
+                if email_sent
+                else "Company tenant provisioned, but email delivery failed."
+            ),
         }, status=status.HTTP_201_CREATED)
 
 class CompanyDetailView(views.APIView):
@@ -601,15 +618,40 @@ class CompanyResetPasswordView(views.APIView):
         if not admin_user:
             return Response({"error": "Company admin user not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        new_password = generate_temporary_password(10)
+        new_email = (request.data.get('admin_email') or request.data.get('email') or '').strip()
+        if new_email and new_email.lower() != admin_user.email.lower():
+            if User.objects.filter(email__iexact=new_email).exclude(id=admin_user.id).exists():
+                return Response(
+                    {"error": f"A user with email '{new_email}' already exists."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            admin_user.email = new_email
+
+        new_password = (request.data.get('password') or '').strip() or generate_temporary_password(10)
         admin_user.set_password(new_password)
         admin_user.save()
 
+        email_sent, email_error = send_credentials_email(
+            recipient_email=admin_user.email,
+            full_name=admin_user.full_name,
+            role='COMPANY_ADMIN',
+            password=new_password,
+            company_name=company.name,
+            username=admin_user.username or '',
+            is_reset=True,
+        )
+
         return Response({
-            "message": "New temporary password generated successfully.",
+            "message": (
+                f"New temporary password generated and sent to {admin_user.email}."
+                if email_sent
+                else f"New temporary password generated, but email failed to send to {admin_user.email}."
+            ),
             "admin_email": admin_user.email,
             "temp_password": new_password,
             "company_name": company.name,
+            "email_sent": email_sent,
+            "email_error": email_error or '',
         })
 
 class PlanListCreateView(views.APIView):
@@ -1158,13 +1200,27 @@ class SuperAdminManagementView(views.APIView):
             is_staff=True
         )
 
+        email_sent, email_error = send_credentials_email(
+            recipient_email=user.email,
+            full_name=user.full_name,
+            role=user.role,
+            password=password,
+            is_reset=False,
+        )
+
         return Response({
             "id": str(user.id),
             "email": user.email,
             "full_name": user.full_name,
             "role": user.role,
             "temp_password": password,
-            "message": "Super Admin created successfully."
+            "email_sent": email_sent,
+            "email_error": email_error or '',
+            "message": (
+                "Super Admin created and credentials emailed successfully."
+                if email_sent
+                else "Super Admin created, but email delivery failed."
+            ),
         }, status=status.HTTP_201_CREATED)
 
 
@@ -1195,19 +1251,42 @@ class SuperAdminResetPasswordView(views.APIView):
         if not sa:
             return Response({"error": "Super Admin not found."}, status=status.HTTP_404_NOT_FOUND)
 
+        new_email = (request.data.get('email') or '').strip()
+        if new_email and new_email.lower() != sa.email.lower():
+            if User.objects.filter(email__iexact=new_email).exclude(id=sa.id).exists():
+                return Response(
+                    {"error": f"A user with email '{new_email}' already exists."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            sa.email = new_email
+
         new_password = request.data.get('password', '').strip()
         if not new_password:
             new_password = generate_temporary_password(10)
 
         sa.set_password(new_password)
-        sa.save(update_fields=['password'])
+        sa.save()
+
+        email_sent, email_error = send_credentials_email(
+            recipient_email=sa.email,
+            full_name=sa.full_name,
+            role=sa.role,
+            password=new_password,
+            is_reset=True,
+        )
 
         return Response({
             "id": str(sa.id),
             "email": sa.email,
             "full_name": sa.full_name,
             "temp_password": new_password,
-            "message": f"Password for {sa.full_name} ({sa.email}) reset successfully."
+            "email_sent": email_sent,
+            "email_error": email_error or '',
+            "message": (
+                f"Password for {sa.full_name} ({sa.email}) reset and emailed."
+                if email_sent
+                else f"Password reset, but email failed to send to {sa.email}."
+            ),
         })
 
 

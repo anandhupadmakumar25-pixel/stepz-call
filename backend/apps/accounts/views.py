@@ -8,6 +8,10 @@ from django.contrib.auth import get_user_model
 from django.db import transaction, models
 from django.utils import timezone
 
+from apps.accounts.email_service import (
+    generate_temporary_password,
+    send_credentials_email,
+)
 from apps.accounts.models import (
     Team, EmployeeProfile, Department, AttendanceRecord, FieldVisit, CustomRole,
     SectionDelegation, PermissionAuditLog,
@@ -135,9 +139,11 @@ class EmployeeListCreateView(views.APIView):
             if data.get('branch_id'):
                 branch = Branch.objects.filter(id=data['branch_id'], company=company).first()
 
+            raw_password = (data.get('password') or '').strip() or generate_temporary_password(10)
+
             user = User.objects.create_user(
                 email=data['email'],
-                password=data['password'],
+                password=raw_password,
                 first_name=data['first_name'],
                 last_name=data.get('last_name', ''),
                 phone=data.get('phone', ''),
@@ -219,7 +225,20 @@ class EmployeeListCreateView(views.APIView):
                     },
                 )
 
-        return Response(EmployeeListSerializer(user).data, status=status.HTTP_201_CREATED)
+        email_sent, email_error = send_credentials_email(
+            recipient_email=user.email,
+            full_name=user.full_name,
+            role=user.role,
+            password=raw_password,
+            company_name=company.name,
+            is_reset=False,
+        )
+
+        payload = dict(EmployeeListSerializer(user).data)
+        payload['temp_password'] = raw_password
+        payload['email_sent'] = email_sent
+        payload['email_error'] = email_error or ''
+        return Response(payload, status=status.HTTP_201_CREATED)
 
 class EmployeeDetailView(views.APIView):
     def get_permissions(self):
@@ -301,6 +320,58 @@ class EmployeeDetailView(views.APIView):
         profile.save()
 
         return Response(EmployeeListSerializer(user).data)
+
+
+class EmployeeResetPasswordView(views.APIView):
+    def get_permissions(self):
+        return [require_permission('employees.edit')()]
+
+    def post(self, request, pk):
+        company = request.user.company
+        if request.user.is_super_admin:
+            user = User.objects.filter(id=pk, role__in=['MANAGER', 'EMPLOYEE']).first()
+        else:
+            user = User.objects.filter(id=pk, company=company, role__in=['MANAGER', 'EMPLOYEE']).first()
+
+        if not user:
+            return Response({"error": "Employee not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        new_email = (request.data.get('email') or '').strip()
+        if new_email and new_email.lower() != user.email.lower():
+            if User.objects.filter(email__iexact=new_email).exclude(id=user.id).exists():
+                return Response(
+                    {"error": f"A user with email '{new_email}' already exists."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            user.email = new_email
+
+        new_password = (request.data.get('password') or '').strip() or generate_temporary_password(10)
+        user.set_password(new_password)
+        user.save()
+
+        comp_name = user.company.name if user.company else ''
+        email_sent, email_error = send_credentials_email(
+            recipient_email=user.email,
+            full_name=user.full_name,
+            role=user.role,
+            password=new_password,
+            company_name=comp_name,
+            is_reset=True,
+        )
+
+        return Response({
+            "id": str(user.id),
+            "email": user.email,
+            "full_name": user.full_name,
+            "temp_password": new_password,
+            "email_sent": email_sent,
+            "email_error": email_error or '',
+            "message": (
+                f"Password reset and sent to {user.email}."
+                if email_sent
+                else f"Password reset, but email failed to send to {user.email}."
+            ),
+        })
 
 class DepartmentListCreateView(views.APIView):
     def get_permissions(self):

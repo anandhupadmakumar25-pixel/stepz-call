@@ -571,7 +571,7 @@ class _CreateCallingTaskScreenState extends State<CreateCallingTaskScreen> {
                                         return CheckboxListTile(
                                           dense: true,
                                           value: isSelected,
-                                          activeColor: const Color(0xFF047857),
+                                          activeColor: const Color(0xFF2563EB),
                                           onChanged: (checked) {
                                             setState(() {
                                               if (checked == true) {

@@ -340,7 +340,7 @@ class _PlanManagementScreenState extends State<PlanManagementScreen> {
                               title: Text(entry.value, style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF1E293B))),
                               subtitle: Text('module key: ${entry.key}', style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8))),
                               value: isChecked,
-                              activeColor: const Color(0xFF047857),
+                              activeColor: const Color(0xFF2563EB),
                               onChanged: (val) {
                                 setDlgState(() {
                                   if (val == true) {
@@ -368,7 +368,7 @@ class _PlanManagementScreenState extends State<PlanManagementScreen> {
                         margin: const EdgeInsets.only(top: 20),
                         padding: const EdgeInsets.only(top: 14),
                         decoration: const BoxDecoration(
-                          border: Border(top: BorderSide(color: Color(0x33D4AF37), width: 1.0)),
+                          border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0)),
                         ),
                         child: Wrap(
                           alignment: WrapAlignment.end,
@@ -511,7 +511,7 @@ class _PlanManagementScreenState extends State<PlanManagementScreen> {
                                   decoration: BoxDecoration(
                                     color: const Color(0xFFFEF3C7),
                                     borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: const Color(0xFFD4AF37)),
+                                    border: Border.all(color: const Color(0xFFD1D5DB)),
                                   ),
                                   child: Text(
                                     '${plans.length} Tiers',
@@ -576,12 +576,12 @@ class _PlanManagementScreenState extends State<PlanManagementScreen> {
 
     final accentColor = isEnterprise
         ? const Color(0xFF92400E)
-        : (isGrowth ? const Color(0xFF047857) : const Color(0xFF1D4ED8));
+        : (isGrowth ? const Color(0xFF2563EB) : const Color(0xFF1D4ED8));
     final badgeBg = isEnterprise
         ? const Color(0xFFFEF3C7)
         : (isGrowth ? const Color(0xFFECFDF5) : const Color(0xFFEFF6FF));
     final badgeBorder = isEnterprise
-        ? const Color(0xFFD4AF37)
+        ? const Color(0xFFD1D5DB)
         : (isGrowth ? const Color(0xFF10B981) : const Color(0xFF3B82F6));
 
     final modulesWrap = Wrap(
@@ -608,7 +608,7 @@ class _PlanManagementScreenState extends State<PlanManagementScreen> {
       opacity: 0.96,
       borderRadius: BorderRadius.circular(14),
       padding: EdgeInsets.zero,
-      borderColor: isEnterprise ? const Color(0xFFD4AF37) : const Color(0xFFE2E8F0),
+      borderColor: isEnterprise ? const Color(0xFFD1D5DB) : const Color(0xFFE2E8F0),
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
@@ -652,7 +652,7 @@ class _PlanManagementScreenState extends State<PlanManagementScreen> {
               const SizedBox(width: 8),
               Text(
                 '${p.currencySymbol}${p.priceMonthly.toStringAsFixed(0)}/mo',
-                style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF047857)),
+                style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB)),
               ),
             ],
           ),
@@ -671,7 +671,7 @@ class _PlanManagementScreenState extends State<PlanManagementScreen> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                _buildInfoChip(Icons.payments_outlined, 'Monthly: ${p.currencySymbol}${p.priceMonthly.toStringAsFixed(0)}', const Color(0xFF047857), const Color(0xFFECFDF5)),
+                _buildInfoChip(Icons.payments_outlined, 'Monthly: ${p.currencySymbol}${p.priceMonthly.toStringAsFixed(0)}', const Color(0xFF2563EB), const Color(0xFFECFDF5)),
                 _buildInfoChip(Icons.calendar_today_outlined, 'Yearly: ${p.currencySymbol}${p.priceYearly.toStringAsFixed(0)}', const Color(0xFF4338CA), const Color(0xFFEEF2FF)),
                 _buildInfoChip(Icons.people_outline_rounded, 'Up to ${p.maxUsers} Users', const Color(0xFF0284C7), const Color(0xFFF0F9FF)),
                 _buildInfoChip(Icons.storage_rounded, 'Up to ${p.maxLeads} Leads', const Color(0xFF7C3AED), const Color(0xFFF5F3FF)),

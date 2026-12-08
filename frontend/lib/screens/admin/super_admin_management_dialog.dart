@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../core/widgets/glass/glass_card.dart';
+import '../../core/widgets/credentials_delivery_dialog.dart';
 import '../../core/widgets/glass/gradient_button.dart';
 import '../../core/widgets/glass/glass_text_field.dart';
 import '../../core/responsive/responsive_layout.dart';
@@ -173,11 +174,29 @@ class _SuperAdminManagementDialogState extends State<SuperAdminManagementDialog>
                       keyboardType: TextInputType.phone,
                     ),
                     const SizedBox(height: 12),
-                    GlassTextField(
-                      label: 'Password (leave blank for auto-generate)',
-                      hintText: '••••••••••',
-                      controller: passwordCtrl,
-                      obscureText: true,
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFBFDBFE)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.mark_email_read_outlined, size: 18, color: Color(0xFF2563EB)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'A temporary password will be auto-generated and emailed to this Super Admin.',
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                color: const Color(0xFF1E40AF),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 14),
                     // Role Picker
@@ -238,10 +257,27 @@ class _SuperAdminManagementDialogState extends State<SuperAdminManagementDialog>
                               setModalState(() => isSaving = false);
                               if (res != null && mounted) {
                                 Navigator.pop(dialogCtx);
-                                _showCreatedCredentialsModal(
-                                  email: email,
-                                  fullName: '$firstName ${lastNameCtrl.text.trim()}'.trim(),
-                                  tempPassword: res['temp_password'] ?? 'Generated',
+                                final saId = res['id']?.toString() ?? '';
+                                final saName = res['full_name']?.toString() ?? '$firstName ${lastNameCtrl.text.trim()}'.trim();
+                                await showCredentialsDeliveryDialog(
+                                  context: context,
+                                  title: 'Super Admin Created',
+                                  roleLabel: role == 'MASTER_ADMIN' ? 'Master Admin' : 'Super Admin',
+                                  recipientName: saName,
+                                  email: res['email']?.toString() ?? email,
+                                  tempPassword: res['temp_password']?.toString() ?? 'Generated',
+                                  emailSent: res['email_sent'] == true,
+                                  emailError: res['email_error']?.toString() ?? '',
+                                  onResend: saId.isNotEmpty
+                                      ? (updatedEmail, customPwd) async {
+                                          final r = await compProv.resetSuperAdminPassword(
+                                            saId,
+                                            email: updatedEmail,
+                                            newPassword: customPwd,
+                                          );
+                                          return r ?? {'error': compProv.errorMessage ?? 'Failed to resend credentials'};
+                                        }
+                                      : null,
                                 );
                               } else if (mounted) {
                                 setModalState(() {

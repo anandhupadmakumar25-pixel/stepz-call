@@ -44,7 +44,7 @@ class ActionLoader {
                     height: 30,
                     child: CircularProgressIndicator(
                       strokeWidth: 3,
-                      color: Color(0xFF047857),
+                      color: Color(0xFF2563EB),
                     ),
                   ),
                   const SizedBox(height: 14),

@@ -66,27 +66,66 @@ class EmployeeProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<bool> createEmployee(Map<String, dynamic> data) async {
+  Future<Map<String, dynamic>?> createEmployeeWithResult(Map<String, dynamic> data) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
       final res = await ApiClient.post('/accounts/employees/', data);
-      _employees.insert(0, res);
+      if (res is Map<String, dynamic>) {
+        _employees.insert(0, res);
+        _isLoading = false;
+        notifyListeners();
+        return res;
+      }
       _isLoading = false;
       notifyListeners();
-      return true;
+      return null;
     } on ApiException catch (e) {
       _errorMessage = e.message;
       _isLoading = false;
       notifyListeners();
-      return false;
+      return null;
     } catch (e) {
       _errorMessage = e.toString();
       _isLoading = false;
       notifyListeners();
-      return false;
+      return null;
+    }
+  }
+
+  Future<bool> createEmployee(Map<String, dynamic> data) async {
+    final res = await createEmployeeWithResult(data);
+    return res != null;
+  }
+
+  Future<Map<String, dynamic>> resetEmployeePassword(
+    String employeeId, {
+    String? email,
+    String? password,
+  }) async {
+    try {
+      final res = await ApiClient.post(
+        '/accounts/employees/$employeeId/reset-password/',
+        {
+          if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+          if (password != null && password.trim().isNotEmpty) 'password': password.trim(),
+        },
+      );
+      if (res is Map<String, dynamic>) {
+        final idx = _employees.indexWhere((e) => e['id'] == employeeId);
+        if (idx != -1 && res['email'] != null) {
+          _employees[idx] = {..._employees[idx], 'email': res['email']};
+          notifyListeners();
+        }
+        return res;
+      }
+      return {'error': 'Unexpected server response'};
+    } on ApiException catch (e) {
+      return {'error': e.message};
+    } catch (e) {
+      return {'error': e.toString()};
     }
   }
 

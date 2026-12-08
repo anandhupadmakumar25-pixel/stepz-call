@@ -655,7 +655,7 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
                                       ),
                                       child: Text(
                                         q.quotationNumber,
-                                        style: GoogleFonts.robotoMono(fontSize: 10, fontWeight: FontWeight.w800, color: const Color(0xFF047857)),
+                                        style: GoogleFonts.robotoMono(fontSize: 10, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB)),
                                       ),
                                     ),
                                   ],
@@ -1239,7 +1239,7 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
                           ),
                           Text(
                             '${PlanModel.getSymbolForCurrency(q.currency)}${_finalGrandTotal.toStringAsFixed(2)}',
-                            style: GoogleFonts.robotoMono(fontSize: 18, fontWeight: FontWeight.w900, color: const Color(0xFF047857)),
+                            style: GoogleFonts.robotoMono(fontSize: 18, fontWeight: FontWeight.w900, color: const Color(0xFF2563EB)),
                           ),
                         ],
                       ),

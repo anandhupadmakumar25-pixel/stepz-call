@@ -473,7 +473,7 @@ class _CompanyAdminDashboardScreenState
                                       }
                                     },
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF047857),
+                                backgroundColor: const Color(0xFF2563EB),
                                 foregroundColor: Colors.white,
                                 shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(10)),
@@ -575,7 +575,7 @@ class _CompanyAdminDashboardScreenState
         (user?.hasMenuPermission('branches') ?? false);
 
     return RefreshIndicator(
-      color: const Color(0xFF047857),
+      color: const Color(0xFF2563EB),
       onRefresh: _refreshAll,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -739,12 +739,12 @@ class _CompanyAdminDashboardScreenState
                     );
                   },
                   icon: const Icon(Icons.request_quote_rounded,
-                      size: 15, color: Color(0xFF047857)),
+                      size: 15, color: Color(0xFF2563EB)),
                   label: Text('New Quotation',
                       style: GoogleFonts.inter(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
-                          color: const Color(0xFF047857))),
+                          color: const Color(0xFF2563EB))),
                   style: OutlinedButton.styleFrom(
                     side: const BorderSide(color: Color(0xFFA7F3D0)),
                     backgroundColor: const Color(0xFFECFDF5),
@@ -1329,7 +1329,7 @@ class _CompanyAdminDashboardScreenState
           Row(
             children: [
               const Icon(Icons.fingerprint_rounded,
-                  size: 18, color: Color(0xFF047857)),
+                  size: 18, color: Color(0xFF2563EB)),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1360,7 +1360,7 @@ class _CompanyAdminDashboardScreenState
                     style: GoogleFonts.inter(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
-                        color: const Color(0xFF047857))),
+                        color: const Color(0xFF2563EB))),
               ),
             ],
           ),
@@ -1676,7 +1676,7 @@ class _CompanyAdminDashboardScreenState
             ChoiceChip(
               label: const Text('All Branches', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
               selected: _selectedBranchId == 'ALL',
-              selectedColor: const Color(0xFF047857).withValues(alpha: 0.18),
+              selectedColor: const Color(0xFF2563EB).withValues(alpha: 0.18),
               onSelected: (_) {
                 setState(() => _selectedBranchId = 'ALL');
                 _refreshAll();
@@ -1687,7 +1687,7 @@ class _CompanyAdminDashboardScreenState
                   child: ChoiceChip(
                     label: Text(br.name, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
                     selected: _selectedBranchId == br.id,
-                    selectedColor: const Color(0xFF047857).withValues(alpha: 0.18),
+                    selectedColor: const Color(0xFF2563EB).withValues(alpha: 0.18),
                     onSelected: (_) {
                       setState(() => _selectedBranchId = br.id);
                       _refreshAll();
@@ -1718,7 +1718,7 @@ class _CompanyAdminDashboardScreenState
           children: [
             Row(
               children: [
-                const Icon(Icons.storefront_rounded, size: 18, color: Color(0xFF047857)),
+                const Icon(Icons.storefront_rounded, size: 18, color: Color(0xFF2563EB)),
                 const SizedBox(width: 8),
                 Text(
                   'Branch-Wise Sales & Performance',
@@ -1739,7 +1739,7 @@ class _CompanyAdminDashboardScreenState
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: _selectedBranchId == b.branchId
-                          ? const Color(0xFF047857)
+                          ? const Color(0xFF2563EB)
                           : const Color(0xFFE2E8F0),
                     ),
                   ),
@@ -1758,7 +1758,7 @@ class _CompanyAdminDashboardScreenState
                           ),
                           Text(
                             '$sym${b.totalSales.toStringAsFixed(0)}',
-                            style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF047857)),
+                            style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB)),
                           ),
                         ],
                       ),

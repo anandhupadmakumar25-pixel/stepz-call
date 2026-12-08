@@ -247,7 +247,7 @@ class _ReportsCenterScreenState extends State<ReportsCenterScreen> {
                           style: GoogleFonts.inter(
                             fontSize: 12,
                             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                            color: selected ? const Color(0xFF065F46) : const Color(0xFF334155),
+                            color: selected ? const Color(0xFF1D4ED8) : const Color(0xFF334155),
                           ),
                         ),
                         selectedColor: const Color(0xFFD1FAE5),

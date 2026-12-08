@@ -1,11 +1,11 @@
 {
-    "name": "telecaller_crm",
-    "short_name": "telecaller_crm",
+    "name": "Total Desk",
+    "short_name": "Total Desk",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F3F4F6",
+    "theme_color": "#2563EB",
+    "description": "Total Desk - Enterprise CRM & Business Operations Platform",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

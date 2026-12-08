@@ -164,7 +164,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                           ),
                           child: Icon(
                             willSuspend ? Icons.block_rounded : Icons.check_circle_rounded,
-                            color: willSuspend ? const Color(0xFFDC2626) : const Color(0xFF047857),
+                            color: willSuspend ? const Color(0xFFDC2626) : const Color(0xFF2563EB),
                             size: 22,
                           ),
                         ),
@@ -226,7 +226,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                       margin: const EdgeInsets.only(top: 20),
                       padding: const EdgeInsets.only(top: 14),
                       decoration: const BoxDecoration(
-                        border: Border(top: BorderSide(color: Color(0x33D4AF37), width: 1.0)),
+                        border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0)),
                       ),
                       child: Wrap(
                         alignment: WrapAlignment.end,
@@ -308,7 +308,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                           decoration: BoxDecoration(
                             color: const Color(0xFFFEF3C7),
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFD4AF37)),
+                            border: Border.all(color: const Color(0xFFD1D5DB)),
                           ),
                           child: const Icon(Icons.lock_reset_rounded, color: Color(0xFF92400E), size: 22),
                         ),
@@ -331,7 +331,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                       margin: const EdgeInsets.only(top: 20),
                       padding: const EdgeInsets.only(top: 14),
                       decoration: const BoxDecoration(
-                        border: Border(top: BorderSide(color: Color(0x33D4AF37), width: 1.0)),
+                        border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0)),
                       ),
                       child: Wrap(
                         alignment: WrapAlignment.end,
@@ -394,7 +394,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                 blur: 24,
                 opacity: 0.96,
                 borderRadius: BorderRadius.circular(24),
-                borderColor: const Color(0xFFD4AF37),
+                borderColor: const Color(0xFFD1D5DB),
                 padding: EdgeInsets.all(isMobile ? 16 : 28),
                 child: SingleChildScrollView(
                   child: Column(
@@ -410,7 +410,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                                 colors: [Color(0xFFFEF3C7), Color(0xFFFDE68A)],
                               ),
                               borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: const Color(0xFFD4AF37)),
+                              border: Border.all(color: const Color(0xFFD1D5DB)),
                             ),
                             child: const Icon(Icons.key_rounded, color: Color(0xFF92400E), size: 22),
                           ),
@@ -443,12 +443,12 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.check_circle_rounded, color: Color(0xFF047857), size: 18),
+                            const Icon(Icons.check_circle_rounded, color: Color(0xFF2563EB), size: 18),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
                                 'Credentials generated successfully. Share these with the tenant administrator.',
-                                style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF065F46), fontWeight: FontWeight.w600),
+                                style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF1D4ED8), fontWeight: FontWeight.w600),
                               ),
                             ),
                           ],
@@ -508,7 +508,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                                   onPressed: () => setModalState(() => obscurePassword = !obscurePassword),
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.copy_rounded, size: 16, color: Color(0xFFD4AF37)),
+                                  icon: const Icon(Icons.copy_rounded, size: 16, color: Color(0xFFD1D5DB)),
                                   onPressed: () {
                                     Clipboard.setData(ClipboardData(text: tempPassword));
                                     ScaffoldMessenger.of(context).showSnackBar(
@@ -525,7 +525,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                         margin: const EdgeInsets.only(top: 20),
                         padding: const EdgeInsets.only(top: 14),
                         decoration: const BoxDecoration(
-                          border: Border(top: BorderSide(color: Color(0x33D4AF37), width: 1.0)),
+                          border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0)),
                         ),
                         child: Wrap(
                           alignment: WrapAlignment.end,
@@ -549,7 +549,7 @@ Login URL: https://app.stepzcrm.com
                               icon: const Icon(Icons.copy_all_rounded, size: 15, color: Color(0xFF92400E)),
                               label: Text('Copy All', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF92400E))),
                               style: OutlinedButton.styleFrom(
-                                side: const BorderSide(color: Color(0xFFD4AF37)),
+                                side: const BorderSide(color: Color(0xFFD1D5DB)),
                                 backgroundColor: const Color(0xFFFEF3C7),
                                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -680,7 +680,7 @@ Login URL: https://app.stepzcrm.com
                               dense: true,
                               title: Text(entry.value.title, style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF1E293B))),
                               value: isChecked,
-                              activeColor: const Color(0xFF047857),
+                              activeColor: const Color(0xFF2563EB),
                               onChanged: (val) {
                                 setPermState(() {
                                   if (val == true) {
@@ -698,7 +698,7 @@ Login URL: https://app.stepzcrm.com
                         margin: const EdgeInsets.only(top: 20),
                         padding: const EdgeInsets.only(top: 14),
                         decoration: const BoxDecoration(
-                          border: Border(top: BorderSide(color: Color(0x33D4AF37), width: 1.0)),
+                          border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0)),
                         ),
                         child: Wrap(
                           alignment: WrapAlignment.end,
@@ -854,7 +854,7 @@ Login URL: https://app.stepzcrm.com
                             style: GoogleFonts.inter(
                               fontSize: 10,
                               fontWeight: FontWeight.w800,
-                              color: company.isActive ? const Color(0xFF047857) : const Color(0xFFDC2626),
+                              color: company.isActive ? const Color(0xFF2563EB) : const Color(0xFFDC2626),
                             ),
                           ),
                         ),
@@ -906,14 +906,14 @@ Login URL: https://app.stepzcrm.com
                 icon: Icon(
                   company.isActive ? Icons.pause_circle_outline_rounded : Icons.play_circle_outline_rounded,
                   size: 14,
-                  color: company.isActive ? const Color(0xFFDC2626) : const Color(0xFF047857),
+                  color: company.isActive ? const Color(0xFFDC2626) : const Color(0xFF2563EB),
                 ),
                 label: Text(
                   company.isActive ? 'Suspend' : 'Activate',
                   style: GoogleFonts.inter(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: company.isActive ? const Color(0xFFDC2626) : const Color(0xFF047857),
+                    color: company.isActive ? const Color(0xFFDC2626) : const Color(0xFF2563EB),
                   ),
                 ),
                 style: OutlinedButton.styleFrom(
@@ -982,7 +982,7 @@ Login URL: https://app.stepzcrm.com
                   style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF92400E)),
                 ),
                 style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: Color(0xFFD4AF37)),
+                  side: const BorderSide(color: Color(0xFFD1D5DB)),
                   backgroundColor: const Color(0xFFFEF3C7),
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -1039,7 +1039,7 @@ Login URL: https://app.stepzcrm.com
                       style: GoogleFonts.inter(
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
-                        color: company.isActive ? const Color(0xFF047857) : const Color(0xFFDC2626),
+                        color: company.isActive ? const Color(0xFF2563EB) : const Color(0xFFDC2626),
                       ),
                     ),
                   ),
@@ -1088,14 +1088,14 @@ Login URL: https://app.stepzcrm.com
               icon: Icon(
                 company.isActive ? Icons.pause_circle_outline_rounded : Icons.play_circle_outline_rounded,
                 size: 16,
-                color: company.isActive ? const Color(0xFFDC2626) : const Color(0xFF047857),
+                color: company.isActive ? const Color(0xFFDC2626) : const Color(0xFF2563EB),
               ),
               label: Text(
                 company.isActive ? 'Suspend' : 'Activate',
                 style: GoogleFonts.inter(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: company.isActive ? const Color(0xFFDC2626) : const Color(0xFF047857),
+                  color: company.isActive ? const Color(0xFFDC2626) : const Color(0xFF2563EB),
                 ),
               ),
               style: OutlinedButton.styleFrom(
@@ -1159,7 +1159,7 @@ Login URL: https://app.stepzcrm.com
                 style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF92400E)),
               ),
               style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: Color(0xFFD4AF37)),
+                side: const BorderSide(color: Color(0xFFD1D5DB)),
                 backgroundColor: const Color(0xFFFEF3C7),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -1631,7 +1631,7 @@ Login URL: https://app.stepzcrm.com
                   color: const Color(0xFFECFDF5),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(Icons.widgets_rounded, color: Color(0xFF047857), size: 18),
+                child: const Icon(Icons.widgets_rounded, color: Color(0xFF2563EB), size: 18),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1651,7 +1651,7 @@ Login URL: https://app.stepzcrm.com
                 ),
                 child: Text(
                   '${company.allowedMenus.length}/${_allModules.length} Active',
-                  style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w700, color: const Color(0xFF047857)),
+                  style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
                 ),
               ),
             ],

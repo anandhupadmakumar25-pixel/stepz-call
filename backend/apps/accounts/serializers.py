@@ -373,7 +373,7 @@ class EmployeeListSerializer(serializers.ModelSerializer):
 
 class EmployeeCreateSerializer(serializers.Serializer):
     email = serializers.EmailField()
-    password = serializers.CharField(write_only=True, required=True, validators=[validate_password])
+    password = serializers.CharField(write_only=True, required=False, allow_blank=True, default='')
     first_name = serializers.CharField(max_length=150)
     last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     phone = serializers.CharField(max_length=32, required=False, allow_blank=True)
@@ -408,6 +408,12 @@ class EmployeeCreateSerializer(serializers.Serializer):
     bank_name = serializers.CharField(max_length=120, required=False, allow_blank=True)
     account_number = serializers.CharField(max_length=64, required=False, allow_blank=True)
     ifsc_iban = serializers.CharField(max_length=64, required=False, allow_blank=True)
+
+    def validate_password(self, value):
+        val = (value or '').strip()
+        if val:
+            validate_password(val)
+        return val
 
     def validate_email(self, value):
         if User.objects.filter(email=value).exists():

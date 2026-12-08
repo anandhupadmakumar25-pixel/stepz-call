@@ -168,7 +168,7 @@ class _CallingTasksScreenState extends State<CallingTasksScreen> {
                     Row(
                       children: [
                         const Icon(Icons.assignment_turned_in_rounded,
-                            color: Color(0xFF047857), size: 22),
+                            color: Color(0xFF2563EB), size: 22),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
@@ -734,7 +734,7 @@ class _CallingTasksScreenState extends State<CallingTasksScreen> {
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: hasReport
-                          ? const Color(0xFF047857)
+                          ? const Color(0xFF2563EB)
                           : const Color(0xFF64748B),
                     ),
                   ),
@@ -763,7 +763,7 @@ class _CallingTasksScreenState extends State<CallingTasksScreen> {
                     child: ElevatedButton.icon(
                       onPressed: () => _showSubmitReportDialog(task),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF047857),
+                        backgroundColor: const Color(0xFF2563EB),
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         minimumSize: Size.zero,

@@ -159,7 +159,7 @@ class _GlassSecondaryButtonState extends State<GlassSecondaryButton> {
 
   Widget? _buildIconWidget() {
     if (widget.icon == null) return null;
-    final iconColor = widget.textColor ?? const Color(0xFF92400E);
+    final iconColor = widget.textColor ?? const Color(0xFF111827);
     if (widget.icon is IconData) {
       return Icon(widget.icon as IconData, size: 16, color: iconColor);
     }
@@ -172,7 +172,7 @@ class _GlassSecondaryButtonState extends State<GlassSecondaryButton> {
   @override
   Widget build(BuildContext context) {
     final iconWidget = _buildIconWidget();
-    final effectiveTextColor = widget.textColor ?? const Color(0xFF92400E);
+    final effectiveTextColor = widget.textColor ?? const Color(0xFF111827);
 
     return MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),
@@ -187,62 +187,25 @@ class _GlassSecondaryButtonState extends State<GlassSecondaryButton> {
         onTapCancel: () => setState(() => _isPressed = false),
         onTap: widget.onPressed,
         child: AnimatedScale(
-          scale: _isPressed ? 0.97 : (_isHovered ? 1.02 : 1.0),
+          scale: _isPressed ? 0.97 : (_isHovered ? 1.01 : 1.0),
           duration: const Duration(milliseconds: 150),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
+            duration: const Duration(milliseconds: 160),
             height: widget.height,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  const Color(0xFFFEF3C7).withValues(alpha: _isHovered ? 0.95 : 0.82),
-                  const Color(0xFFFDE68A).withValues(alpha: _isHovered ? 0.85 : 0.68),
-                ],
-              ),
+              color: _isHovered ? const Color(0xFFF3F4F6) : Colors.white,
               borderRadius: BorderRadius.circular(widget.borderRadius),
               border: Border.all(
                 color: widget.borderColor ??
-                    const Color(0xFFD4AF37).withValues(alpha: _isHovered ? 0.85 : 0.45),
-                width: 1.1,
+                    (_isHovered ? const Color(0xFF9CA3AF) : const Color(0xFFD1D5DB)),
+                width: 1.0,
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFFD4AF37).withValues(alpha: _isHovered ? 0.28 : 0.12),
-                  blurRadius: _isHovered ? 12 : 6,
-                  offset: const Offset(0, 2),
-                ),
-                BoxShadow(
-                  color: Colors.white.withValues(alpha: 0.90),
-                  blurRadius: 1,
-                  offset: const Offset(0, -0.5),
-                ),
-              ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (widget.showGoldDrop) ...[
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: const Color(0xFFD4AF37),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFFF59E0B).withValues(alpha: 0.60),
-                          blurRadius: 4,
-                          spreadRadius: 1,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
                 if (iconWidget != null) ...[
                   iconWidget,
                   const SizedBox(width: 7),
@@ -287,23 +250,16 @@ class DialogCloseButton extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: const Color(0xFFFEF3C7).withValues(alpha: 0.75),
+        color: const Color(0xFFF3F4F6),
         shape: BoxShape.circle,
         border: Border.all(
-          color: const Color(0xFFD4AF37).withValues(alpha: 0.45),
+          color: const Color(0xFFE5E7EB),
           width: 1.0,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFFD4AF37).withValues(alpha: 0.12),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       child: IconButton(
         padding: EdgeInsets.zero,
-        icon: const Icon(Icons.close_rounded, size: 16, color: Color(0xFF92400E)),
+        icon: const Icon(Icons.close_rounded, size: 16, color: Color(0xFF374151)),
         onPressed: onPressed ?? () => Navigator.of(context).pop(),
         tooltip: 'Close',
       ),
@@ -311,10 +267,6 @@ class DialogCloseButton extends StatelessWidget {
   }
 }
 
-// ==========================================
-// CONTRAST DIALOG FOOTER SECTION
-// Gives every popup a dedicated luxury action bar
-// ==========================================
 class DialogFooterSection extends StatelessWidget {
   final List<Widget> children;
   final EdgeInsetsGeometry padding;
@@ -329,15 +281,15 @@ class DialogFooterSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: padding,
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(20),
-          bottomRight: Radius.circular(20),
+      decoration: const BoxDecoration(
+        color: Color(0xFFF9FAFB),
+        borderRadius: BorderRadius.only(
+          bottomLeft: Radius.circular(14),
+          bottomRight: Radius.circular(14),
         ),
         border: Border(
           top: BorderSide(
-            color: const Color(0xFFD4AF37).withValues(alpha: 0.20),
+            color: Color(0xFFE5E7EB),
             width: 1.0,
           ),
         ),

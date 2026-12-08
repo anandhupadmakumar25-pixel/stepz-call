@@ -193,7 +193,7 @@ class _BranchManagementScreenState extends State<BranchManagementScreen>
                   hasCustom ? 'Custom branch logo selected' : 'Using Company Main Logo (Default)',
                   style: GoogleFonts.inter(
                     fontSize: 10.5,
-                    color: hasCustom ? const Color(0xFF047857) : const Color(0xFF64748B),
+                    color: hasCustom ? const Color(0xFF2563EB) : const Color(0xFF64748B),
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -462,7 +462,7 @@ class _BranchManagementScreenState extends State<BranchManagementScreen>
                         padding: const EdgeInsets.only(top: 14),
                         decoration: const BoxDecoration(
                           border: Border(
-                            top: BorderSide(color: Color(0x33D4AF37), width: 1.0),
+                            top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0),
                           ),
                         ),
                         child: Wrap(
@@ -721,7 +721,7 @@ class _BranchManagementScreenState extends State<BranchManagementScreen>
                         padding: const EdgeInsets.only(top: 14),
                         decoration: const BoxDecoration(
                           border: Border(
-                            top: BorderSide(color: Color(0x33D4AF37), width: 1.0),
+                            top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0),
                           ),
                         ),
                         child: Wrap(
@@ -1042,7 +1042,7 @@ class _BranchManagementScreenState extends State<BranchManagementScreen>
                         padding: const EdgeInsets.only(top: 14),
                         decoration: const BoxDecoration(
                           border: Border(
-                            top: BorderSide(color: Color(0x33D4AF37), width: 1.0),
+                            top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0),
                           ),
                         ),
                         child: Wrap(
@@ -1234,7 +1234,7 @@ class _BranchManagementScreenState extends State<BranchManagementScreen>
                         padding: const EdgeInsets.only(top: 14),
                         decoration: const BoxDecoration(
                           border: Border(
-                            top: BorderSide(color: Color(0x33D4AF37), width: 1.0),
+                            top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0),
                           ),
                         ),
                         child: Wrap(
@@ -1639,7 +1639,7 @@ class _BranchManagementScreenState extends State<BranchManagementScreen>
                       padding: const EdgeInsets.only(top: 14),
                       decoration: const BoxDecoration(
                         border: Border(
-                          top: BorderSide(color: Color(0x33D4AF37), width: 1.0),
+                          top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0),
                         ),
                       ),
                       child: Wrap(
@@ -1879,10 +1879,10 @@ class _BranchManagementScreenState extends State<BranchManagementScreen>
                         height: 36,
                         child: OutlinedButton.icon(
                           onPressed: _showAddBranchDialog,
-                          icon: const Icon(Icons.add_business_rounded, size: 15, color: Color(0xFF047857)),
+                          icon: const Icon(Icons.add_business_rounded, size: 15, color: Color(0xFF2563EB)),
                           label: Text(
                             'Add Branch',
-                            style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF047857)),
+                            style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
                           ),
                           style: OutlinedButton.styleFrom(
                             side: const BorderSide(color: Color(0xFFA7F3D0)),
@@ -2047,7 +2047,7 @@ class _BranchManagementScreenState extends State<BranchManagementScreen>
                     borderRadius: BorderRadius.circular(10),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFF047857).withValues(alpha: 0.25),
+                        color: const Color(0xFF2563EB).withValues(alpha: 0.25),
                         blurRadius: 8,
                         offset: const Offset(0, 2),
                       ),
@@ -2282,7 +2282,7 @@ class _BranchManagementScreenState extends State<BranchManagementScreen>
                         style: GoogleFonts.robotoMono(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: hasGps ? const Color(0xFF047857) : const Color(0xFFD97706),
+                          color: hasGps ? const Color(0xFF2563EB) : const Color(0xFFD97706),
                         ),
                       ),
                       const SizedBox(height: 12),

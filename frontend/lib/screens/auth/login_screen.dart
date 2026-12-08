@@ -344,7 +344,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       color: const Color(0xFFFEF3C7),
                                       borderRadius: BorderRadius.circular(8),
                                       border: Border.all(
-                                        color: const Color(0xFFD4AF37).withValues(alpha: 0.50),
+                                        color: const Color(0xFFD1D5DB).withValues(alpha: 0.50),
                                       ),
                                     ),
                                     child: Row(
@@ -412,7 +412,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             Row(
                               children: [
-                                const Icon(Icons.shield_rounded, size: 14, color: Color(0xFF047857)),
+                                const Icon(Icons.shield_rounded, size: 14, color: Color(0xFF2563EB)),
                                 const SizedBox(width: 6),
                                 Text(
                                   'SOC2 Compliant • End-to-End Encrypted • 99.98% SLA',
@@ -494,10 +494,10 @@ class _LoginScreenState extends State<LoginScreen> {
             color: const Color(0xFFECFDF5),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
-              color: const Color(0xFF047857).withValues(alpha: 0.35),
+              color: const Color(0xFF2563EB).withValues(alpha: 0.35),
             ),
           ),
-          child: Icon(icon, size: 15, color: const Color(0xFF047857)),
+          child: Icon(icon, size: 15, color: const Color(0xFF2563EB)),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -547,7 +547,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ],
             ),
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.38), width: 1.2),
+            border: Border.all(color: const Color(0xFFD1D5DB).withValues(alpha: 0.38), width: 1.2),
             boxShadow: [
               BoxShadow(
                 color: const Color(0xFF0F172A).withValues(alpha: 0.06),
@@ -555,7 +555,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 offset: const Offset(0, 12),
               ),
               BoxShadow(
-                color: const Color(0xFFD4AF37).withValues(alpha: 0.15),
+                color: const Color(0xFFD1D5DB).withValues(alpha: 0.15),
                 blurRadius: 20,
                 spreadRadius: -2,
               ),
@@ -707,10 +707,10 @@ class _LoginScreenState extends State<LoginScreen> {
               decoration: BoxDecoration(
                 gradient: AppColors.primaryGradient,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFD4AF37), width: 1.0),
+                border: Border.all(color: const Color(0xFFD1D5DB), width: 1.0),
                 boxShadow: [
                   BoxShadow(
-                    color: const Color(0xFF047857).withValues(alpha: 0.35),
+                    color: const Color(0xFF2563EB).withValues(alpha: 0.35),
                     blurRadius: 14,
                     offset: const Offset(0, 4),
                   ),
@@ -783,7 +783,7 @@ class _LoginScreenState extends State<LoginScreen> {
         color: const Color(0xFF0F172A),
         fontWeight: FontWeight.w600,
       ),
-      cursorColor: const Color(0xFF047857),
+      cursorColor: const Color(0xFF2563EB),
       decoration: InputDecoration(
         isDense: true,
         filled: true,
@@ -796,7 +796,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         prefixIcon: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Icon(icon, size: 18, color: const Color(0xFF047857)),
+          child: Icon(icon, size: 18, color: const Color(0xFF2563EB)),
         ),
         prefixIconConstraints: const BoxConstraints(minWidth: 42, minHeight: 18),
         suffixIcon: suffixIcon,
@@ -810,7 +810,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: Color(0xFF047857), width: 1.5),
+          borderSide: const BorderSide(color: Color(0xFF2563EB), width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),

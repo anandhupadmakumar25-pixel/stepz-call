@@ -223,7 +223,7 @@ class _ImportWizardDialogState extends State<ImportWizardDialog> {
                 decoration: BoxDecoration(
                   color: const Color(0xFFF8FAFC),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.25)),
+                  border: Border.all(color: const Color(0xFFD1D5DB).withValues(alpha: 0.25)),
                   boxShadow: [
                     BoxShadow(
                       color: const Color(0xFF0F172A).withValues(alpha: 0.03),
@@ -519,14 +519,14 @@ class _ImportWizardDialogState extends State<ImportWizardDialog> {
                   rows: [
                     DataRow(cells: [
                       DataCell(Text('John Doe', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600))),
-                      DataCell(Text('${context.read<AuthProvider>().currentUser?.companyCountryCode ?? '+91'} ${RegionDetector.samplePhone(context.read<AuthProvider>().currentUser?.companyCountryIso)}', style: GoogleFonts.robotoMono(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF047857)))),
+                      DataCell(Text('${context.read<AuthProvider>().currentUser?.companyCountryCode ?? '+91'} ${RegionDetector.samplePhone(context.read<AuthProvider>().currentUser?.companyCountryIso)}', style: GoogleFonts.robotoMono(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)))),
                       DataCell(Text('john@example.com', style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),
                       DataCell(Text(RegionDetector.sampleCity(context.read<AuthProvider>().currentUser?.companyCountryIso), style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),
                       DataCell(Text(RegionDetector.sampleState(context.read<AuthProvider>().currentUser?.companyCountryIso), style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),
                     ]),
                     DataRow(cells: [
                       DataCell(Text('Sara Ali', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600))),
-                      DataCell(Text(RegionDetector.samplePhone(context.read<AuthProvider>().currentUser?.companyCountryIso), style: GoogleFonts.robotoMono(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF047857)))),
+                      DataCell(Text(RegionDetector.samplePhone(context.read<AuthProvider>().currentUser?.companyCountryIso), style: GoogleFonts.robotoMono(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)))),
                       DataCell(Text('sara@example.com', style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),
                       DataCell(Text(RegionDetector.sampleSecondaryCity(context.read<AuthProvider>().currentUser?.companyCountryIso), style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),
                       DataCell(Text(RegionDetector.sampleState(context.read<AuthProvider>().currentUser?.companyCountryIso), style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),

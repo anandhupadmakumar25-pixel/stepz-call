@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/services/push_notification_service.dart';
 import '../../core/widgets/glass/app_background.dart';
+import '../../core/widgets/change_password_dialog.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/attendance_provider.dart';
 import '../../providers/notification_provider.dart';
@@ -720,7 +721,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
       decoration: BoxDecoration(
         color: Colors.white,
         border: const Border(
-          right: BorderSide(color: Color(0x33D4AF37), width: 1.0),
+          right: BorderSide(color: Color(0xFFE5E7EB), width: 1.0),
         ),
         boxShadow: [
           BoxShadow(
@@ -782,7 +783,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                     color: const Color(0xFFFEF3C7).withValues(alpha: 0.45),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: const Color(0xFFD4AF37).withValues(alpha: 0.40),
+                      color: const Color(0xFFD1D5DB).withValues(alpha: 0.40),
                       width: 1.0,
                     ),
                   ),
@@ -792,7 +793,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                         width: 24,
                         height: 24,
                         decoration: BoxDecoration(
-                          color: const Color(0xFF047857),
+                          color: const Color(0xFF2563EB),
                           borderRadius: BorderRadius.circular(7),
                         ),
                         child: const Icon(
@@ -899,8 +900,8 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                               gradient: isActive
                                   ? const LinearGradient(
                                       colors: [
-                                        Color(0xFF064E3B),
-                                        Color(0xFF047857),
+                                        Color(0xFF1E40AF),
+                                        Color(0xFF2563EB),
                                       ],
                                       begin: Alignment.topLeft,
                                       end: Alignment.bottomRight,
@@ -912,7 +913,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                               borderRadius: BorderRadius.circular(12),
                               border: isActive
                                   ? Border.all(
-                                      color: const Color(0xFFD4AF37),
+                                      color: const Color(0xFFD1D5DB),
                                       width: 1.0,
                                     )
                                   : Border.all(
@@ -922,7 +923,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                               boxShadow: isActive
                                   ? [
                                       BoxShadow(
-                                        color: const Color(0xFF047857).withValues(alpha: 0.32),
+                                        color: const Color(0xFF2563EB).withValues(alpha: 0.32),
                                         blurRadius: 10,
                                         offset: const Offset(0, 3),
                                       ),
@@ -967,7 +968,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                                           height: 14,
                                           margin: const EdgeInsets.only(left: 6),
                                           decoration: BoxDecoration(
-                                            color: const Color(0xFFD4AF37),
+                                            color: const Color(0xFFD1D5DB),
                                             borderRadius: BorderRadius.circular(2),
                                           ),
                                         ),
@@ -1005,18 +1006,18 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                       height: 36,
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
-                          colors: [Color(0xFF047857), Color(0xFF065F46)],
+                          colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                         ),
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: const Color(0xFFD4AF37),
+                          color: const Color(0xFFD1D5DB),
                           width: 1.2,
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xFFD4AF37).withValues(alpha: 0.35),
+                            color: const Color(0xFFD1D5DB).withValues(alpha: 0.35),
                             blurRadius: 8,
                             offset: const Offset(0, 2),
                           ),
@@ -1077,7 +1078,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                         style: GoogleFonts.inter(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w600,
-                          color: const Color(0xFF047857),
+                          color: const Color(0xFF2563EB),
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -1085,6 +1086,25 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                     ],
                   ),
                 ),
+                IconButton(
+                  icon: const Icon(
+                    Icons.lock_reset_rounded,
+                    size: 18,
+                    color: Color(0xFF2563EB),
+                  ),
+                  onPressed: () {
+                    if (isDrawer && Navigator.canPop(context)) {
+                      Navigator.pop(context);
+                    }
+                    showChangePasswordDialog(context);
+                  },
+                  tooltip: 'Change Password',
+                  style: IconButton.styleFrom(
+                    backgroundColor: const Color(0xFFEFF6FF),
+                    padding: const EdgeInsets.all(8),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 IconButton(
                   icon: const Icon(
                     Icons.logout_rounded,
@@ -1129,7 +1149,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
       decoration: const BoxDecoration(
         color: Colors.white,
         border: Border(
-          bottom: BorderSide(color: Color(0x33D4AF37), width: 1.0),
+          bottom: BorderSide(color: Color(0xFFE5E7EB), width: 1.0),
         ),
         boxShadow: [
           BoxShadow(
@@ -1184,7 +1204,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                       ),
                       if (!isMobile)
                         Text(
-                          'Telecaller Enterprise • ${activeItem.section}',
+                          'Total Desk Enterprise • ${activeItem.section}',
                           style: GoogleFonts.inter(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w500,
@@ -1265,7 +1285,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.calendar_today_rounded, size: 12, color: Color(0xFF047857)),
+                      const Icon(Icons.calendar_today_rounded, size: 12, color: Color(0xFF2563EB)),
                       const SizedBox(width: 6),
                       Text(
                         dateStr,
@@ -1301,10 +1321,10 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                     decoration: BoxDecoration(
                       gradient: AppColors.primaryGradient,
                       borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: const Color(0xFFD4AF37), width: 1.0),
+                      border: Border.all(color: const Color(0xFFD1D5DB), width: 1.0),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFF047857).withValues(alpha: 0.28),
+                          color: const Color(0xFF2563EB).withValues(alpha: 0.28),
                           blurRadius: 8,
                           offset: const Offset(0, 2),
                         ),
@@ -1383,7 +1403,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                             '${notifProvider.unreadCount > 9 ? '9+' : notifProvider.unreadCount}',
                             style: const TextStyle(
                               fontSize: 8.5,
-                              color: Color(0xFF064E3B),
+                              color: Color(0xFF1E40AF),
                               fontWeight: FontWeight.w900,
                             ),
                             textAlign: TextAlign.center,
@@ -1401,10 +1421,12 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                 offset: const Offset(0, 42),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
-                  side: const BorderSide(color: Color(0x33D4AF37)),
+                  side: const BorderSide(color: Color(0xFFE5E7EB)),
                 ),
                 onSelected: (value) {
-                  if (value == 'logout') {
+                  if (value == 'change_password') {
+                    showChangePasswordDialog(context);
+                  } else if (value == 'logout') {
                     _performLogout(auth);
                   }
                 },
@@ -1435,6 +1457,23 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                   ),
                   const PopupMenuDivider(),
                   PopupMenuItem<String>(
+                    value: 'change_password',
+                    child: Row(
+                      children: [
+                        const Icon(Icons.lock_reset_rounded, size: 16, color: Color(0xFF2563EB)),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Change Password',
+                          style: GoogleFonts.inter(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF0F172A),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem<String>(
                     value: 'logout',
                     child: Row(
                       children: [
@@ -1457,7 +1496,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                   decoration: BoxDecoration(
                     color: const Color(0xFFF8FAFC),
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0x33D4AF37)),
+                    border: Border.all(color: const Color(0xFFE5E7EB)),
                   ),
                   child: Row(
                     children: [
@@ -1466,7 +1505,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
                         height: 26,
                         decoration: const BoxDecoration(
                           gradient: LinearGradient(
-                            colors: [Color(0xFF047857), Color(0xFF065F46)],
+                            colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
                           ),
                           shape: BoxShape.circle,
                         ),
@@ -1524,7 +1563,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
       decoration: const BoxDecoration(
         color: Colors.white,
         border: Border(
-          top: BorderSide(color: Color(0x33D4AF37), width: 1.0),
+          top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0),
         ),
       ),
       child: SafeArea(
@@ -1538,7 +1577,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
               setState(() => _selectedIndex = index);
             }
           },
-          selectedItemColor: const Color(0xFF047857),
+          selectedItemColor: const Color(0xFF2563EB),
           unselectedItemColor: const Color(0xFF64748B),
           type: BottomNavigationBarType.fixed,
           backgroundColor: Colors.transparent,

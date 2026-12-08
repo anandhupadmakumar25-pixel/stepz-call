@@ -2,152 +2,152 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppColors {
-  // Prestige Light Grey & Ivory Canvas Palette (Zero heavy black)
-  static const Color canvasLightGrey = Color(0xFFF1F5F9);
-  static const Color pearlWhite = Color(0xFFF8FAFC);
-  static const Color softGrey = Color(0xFFE2E8F0);
-  static const Color background = Color(0xFFF1F5F9);
-  static const Color backgroundLight = Color(0xFFF8FAFC);
+  // Clean Monochrome Light Grey & Pure White Palette
+  static const Color canvasLightGrey = Color(0xFFF3F4F6);
+  static const Color pearlWhite = Color(0xFFF9FAFB);
+  static const Color softGrey = Color(0xFFE5E7EB);
+  static const Color background = Color(0xFFF3F4F6);
+  static const Color backgroundLight = Color(0xFFF9FAFB);
   static const Color sidebarBackground = Color(0xFFFFFFFF);
   static const Color sidebarNavy = Color(0xFFFFFFFF);
   static const Color navBackground = Color(0xFFFFFFFF);
 
   // Pristine Surfaces & Pure White Elevations
   static const Color surface = Color(0xFFFFFFFF);
-  static const Color surfaceSecondary = Color(0xFFF8FAFC);
+  static const Color surfaceSecondary = Color(0xFFF9FAFB);
   static const Color surfaceElevated = Color(0xFFFFFFFF);
   static const Color cardWhite = Color(0xFFFFFFFF);
 
-  // Subtle Champagne Gold & Platinum Borders
-  static const Color border = Color(0xFFE2E8F0);
-  static const Color borderThin = Color(0xFFEDE8E0);
-  static const Color borderSubtle = Color(0xFFF1EFEA);
-  static const Color cardBorder = Color(0x33D4AF37); // 0.20 subtle champagne gold border
+  // Clean Neutral Grey Borders
+  static const Color border = Color(0xFFE5E7EB);
+  static const Color borderThin = Color(0xFFE5E7EB);
+  static const Color borderSubtle = Color(0xFFF3F4F6);
+  static const Color cardBorder = Color(0xFFE5E7EB);
 
-  // Glassmorphism Tokens for Light Palette (Crisp Frosted Milk Glass)
-  static const Color glassSurface = Color(0xF5FFFFFF); // 0.96 white milk glass
-  static const Color glassSurfaceLight = Color(0xFAFFFFFF);
+  // Flat Crisp Card Tokens (Zero Glass Blur / Zero Gold)
+  static const Color glassSurface = Color(0xFFFFFFFF);
+  static const Color glassSurfaceLight = Color(0xFFFFFFFF);
   static const Color glassCard = Color(0xFFFFFFFF);
-  static const Color glassCardSubtle = Color(0xF2FFFFFF);
+  static const Color glassCardSubtle = Color(0xFFF9FAFB);
   static const Color glassCardFill = Color(0xFFFFFFFF);
   static const Color glassCardHover = Color(0xFFFFFFFF);
-  static const Color glassBorder = Color(0x33D4AF37); // Champagne Gold Hairline
-  static const Color glassCardBorder = Color(0x2BD4AF37);
-  static const Color glassBorderHighlight = Color(0x66D4AF37);
-  static const Color glassBorderGold = Color(0x80D4AF37);
-  static const Color glassBorderCyan = Color(0x40047857);
+  static const Color glassBorder = Color(0xFFE5E7EB);
+  static const Color glassCardBorder = Color(0xFFE5E7EB);
+  static const Color glassBorderHighlight = Color(0xFFD1D5DB);
+  static const Color glassBorderGold = Color(0xFFD1D5DB);
+  static const Color glassBorderCyan = Color(0xFFBFDBFE);
 
-  // Imperial Emerald Green Jewel Tones
-  static const Color emerald = Color(0xFF047857);
-  static const Color emeraldDark = Color(0xFF064E3B);
-  static const Color emeraldLight = Color(0xFFECFDF5);
-  static const Color emeraldMint = Color(0xFF10B981);
-  static const Color indigo = Color(0xFF047857); // Primary Action is Imperial Emerald
-  static const Color indigoAccent = Color(0xFF059669);
-  static const Color accentViolet = Color(0xFF065F46);
-  static const Color accentVioletLight = Color(0xFFD1FAE5);
-  static const Color accentVioletDark = Color(0xFF022C22);
+  // Corporate Blue Primary Action Tones (kept under legacy token names for compatibility)
+  static const Color emerald = Color(0xFF2563EB);
+  static const Color emeraldDark = Color(0xFF1D4ED8);
+  static const Color emeraldLight = Color(0xFFEFF6FF);
+  static const Color emeraldMint = Color(0xFF3B82F6);
+  static const Color indigo = Color(0xFF2563EB);
+  static const Color indigoAccent = Color(0xFF1D4ED8);
+  static const Color accentViolet = Color(0xFF1E40AF);
+  static const Color accentVioletLight = Color(0xFFDBEAFE);
+  static const Color accentVioletDark = Color(0xFF1E3A8A);
 
-  // Royal Champagne & Brushed Gold Jewel Tones
-  static const Color goldLuxury = Color(0xFFD4AF37); // Royal Metallic Gold
-  static const Color goldLuxuryDark = Color(0xFFB45309); // Deep Amber Gold
-  static const Color goldLuxuryLight = Color(0xFFFEF3C7); // Soft Champagne Tint
-  static const Color goldAccent = Color(0xFFF59E0B);
-  static const Color sapphireRoyal = Color(0xFF1D4ED8);
-  static const Color sapphireGlow = Color(0xFF0284C7);
+  // Neutral Charcoal & Blue Accents (replacing gold)
+  static const Color goldLuxury = Color(0xFF374151);
+  static const Color goldLuxuryDark = Color(0xFF111827);
+  static const Color goldLuxuryLight = Color(0xFFF3F4F6);
+  static const Color goldAccent = Color(0xFF2563EB);
+  static const Color sapphireRoyal = Color(0xFF2563EB);
+  static const Color sapphireGlow = Color(0xFF1D4ED8);
 
-  // Neon Aliases mapped to Emerald & Gold System
-  static const Color neonViolet = Color(0xFFD4AF37); // Gold
-  static const Color neonCyan = Color(0xFF047857); // Imperial Emerald
-  static const Color neonTeal = Color(0xFF059669);
+  // Aliases mapped to Blue / Charcoal
+  static const Color neonViolet = Color(0xFF374151);
+  static const Color neonCyan = Color(0xFF2563EB);
+  static const Color neonTeal = Color(0xFF1D4ED8);
   static const Color neonCoral = Color(0xFFDC2626);
   static const Color neonPeach = Color(0xFFD97706);
   static const Color neonSunset = Color(0xFFD97706);
   static const Color neonPink = Color(0xFFBE185D);
-  static const Color neonLavender = Color(0xFF047857);
+  static const Color neonLavender = Color(0xFF2563EB);
 
-  // High-Contrast Executive Charcoal & Slate Typography (Crisp readability on light grey)
-  static const Color textPrimary = Color(0xFF0F172A); // Deep Executive Charcoal
-  static const Color textSecondary = Color(0xFF334155); // Rich Slate
-  static const Color textMuted = Color(0xFF64748B); // Soft Slate
-  static const Color textDark = Color(0xFF0F172A);
-  static const Color textDarkSecondary = Color(0xFF334155);
-  static const Color textDarkMuted = Color(0xFF64748B);
-  static const Color charcoal = Color(0xFF0F172A);
-  static const Color charcoalBody = Color(0xFF334155);
-  static const Color charcoalMuted = Color(0xFF64748B);
+  // High-Contrast Black & Slate Typography
+  static const Color textPrimary = Color(0xFF111827);
+  static const Color textSecondary = Color(0xFF374151);
+  static const Color textMuted = Color(0xFF6B7280);
+  static const Color textDark = Color(0xFF111827);
+  static const Color textDarkSecondary = Color(0xFF374151);
+  static const Color textDarkMuted = Color(0xFF6B7280);
+  static const Color charcoal = Color(0xFF111827);
+  static const Color charcoalBody = Color(0xFF374151);
+  static const Color charcoalMuted = Color(0xFF6B7280);
 
   // Status Indicators
-  static const Color mint = Color(0xFF059669); // Active / Success
-  static const Color success = Color(0xFF059669);
+  static const Color mint = Color(0xFF16A34A);
+  static const Color success = Color(0xFF16A34A);
   static const Color successLight = Color(0xFFECFDF5);
-  static const Color coral = Color(0xFFDC2626); // Suspended / Error
+  static const Color coral = Color(0xFFDC2626);
   static const Color danger = Color(0xFFDC2626);
   static const Color dangerLight = Color(0xFFFEF2F2);
-  static const Color amber = Color(0xFFD97706); // Pending / Warning
+  static const Color amber = Color(0xFFD97706);
   static const Color warning = Color(0xFFD97706);
   static const Color warningLight = Color(0xFFFFFBEB);
-  static const Color cyan = Color(0xFF0284C7); // Info / Audio
-  static const Color info = Color(0xFF0284C7);
-  static const Color infoLight = Color(0xFFF0F9FF);
+  static const Color cyan = Color(0xFF2563EB);
+  static const Color info = Color(0xFF2563EB);
+  static const Color infoLight = Color(0xFFEFF6FF);
 
   // Navigation
-  static const Color navHover = Color(0x0F047857);
-  static const Color navActive = Color(0xFF047857);
-  static const Color primaryDark = Color(0xFF064E3B);
-  static const Color secondaryDark = Color(0xFF022C22);
+  static const Color navHover = Color(0xFFF3F4F6);
+  static const Color navActive = Color(0xFF2563EB);
+  static const Color primaryDark = Color(0xFF1E40AF);
+  static const Color secondaryDark = Color(0xFF111827);
 
-  // Flowing Luxury Emerald & Champagne Gold Gradients
+  // Clean Solid-Feel Corporate Blue & Monochrome Gradients
   static const LinearGradient primaryGradient = LinearGradient(
-    colors: [Color(0xFF065F46), Color(0xFF047857), Color(0xFF059669)],
+    colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient luxuryGoldGradient = LinearGradient(
-    colors: [Color(0xFFF59E0B), Color(0xFFD4AF37), Color(0xFFB45309)],
+    colors: [Color(0xFF374151), Color(0xFF111827)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient emeraldGoldGradient = LinearGradient(
-    colors: [Color(0xFF064E3B), Color(0xFF047857), Color(0xFFD4AF37)],
+    colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient sapphireGradient = LinearGradient(
-    colors: [Color(0xFF0284C7), Color(0xFF0369A1), Color(0xFF075985)],
+    colors: [Color(0xFF2563EB), Color(0xFF1E40AF)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient coralGradient = LinearGradient(
-    colors: [Color(0xFFF87171), Color(0xFFDC2626), Color(0xFFB91C1C)],
+    colors: [Color(0xFFEF4444), Color(0xFFDC2626)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient cyanGradient = LinearGradient(
-    colors: [Color(0xFF059669), Color(0xFF047857), Color(0xFF065F46)],
+    colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient emeraldGradient = LinearGradient(
-    colors: [Color(0xFF10B981), Color(0xFF059669), Color(0xFF047857)],
+    colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient sunsetGradient = LinearGradient(
-    colors: [Color(0xFFD97706), Color(0xFFD4AF37), Color(0xFF047857)],
+    colors: [Color(0xFF374151), Color(0xFF111827)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient glassCardGradient = LinearGradient(
-    colors: [Color(0xFFFFFFFF), Color(0xFFF8FAFC)],
+    colors: [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -246,8 +246,8 @@ class AppTheme {
         color: Colors.white,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0x33D4AF37), width: 1.0),
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Color(0xFFE5E7EB), width: 1.0),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -281,11 +281,11 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.emerald,
+          foregroundColor: AppColors.textPrimary,
           elevation: 0,
-          side: const BorderSide(color: AppColors.goldLuxury, width: 1.2),
+          side: const BorderSide(color: Color(0xFFD1D5DB), width: 1.0),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           textStyle: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600),
         ),
       ),

@@ -261,7 +261,7 @@ class _LeadDetailScreenState extends State<LeadDetailScreen> {
           ],
         ),
         body: RefreshIndicator(
-          color: const Color(0xFF047857),
+          color: const Color(0xFF2563EB),
           onRefresh: _loadData,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -426,7 +426,7 @@ class _LeadDetailScreenState extends State<LeadDetailScreen> {
                           _buildTagChip(
                             Icons.person_outline_rounded,
                             'Assigned: ${lead.assignedToName!}',
-                            const Color(0xFF047857),
+                            const Color(0xFF2563EB),
                             const Color(0xFFECFDF5),
                           ),
                       ],
@@ -911,7 +911,7 @@ class _LeadDetailScreenState extends State<LeadDetailScreen> {
             child: Icon(
               isPaid ? Icons.check_circle_rounded : Icons.receipt_rounded,
               color:
-                  isPaid ? const Color(0xFF047857) : const Color(0xFFB45309),
+                  isPaid ? const Color(0xFF2563EB) : const Color(0xFFB45309),
               size: 18,
             ),
           ),
@@ -931,7 +931,7 @@ class _LeadDetailScreenState extends State<LeadDetailScreen> {
               const SizedBox(width: 8),
               _buildStatusPill(
                 inv.paymentStatus,
-                isPaid ? const Color(0xFF047857) : const Color(0xFFB91C1C),
+                isPaid ? const Color(0xFF2563EB) : const Color(0xFFB91C1C),
                 isPaid ? const Color(0xFFD1FAE5) : const Color(0xFFFEE2E2),
               ),
             ],
@@ -1026,7 +1026,7 @@ class _LeadDetailScreenState extends State<LeadDetailScreen> {
           Row(
             children: [
               const Icon(Icons.history_rounded,
-                  size: 18, color: Color(0xFF047857)),
+                  size: 18, color: Color(0xFF2563EB)),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1215,7 +1215,7 @@ class _LeadDetailScreenState extends State<LeadDetailScreen> {
                         _buildStatusPill(
                           cb.status,
                           isDone
-                              ? const Color(0xFF047857)
+                              ? const Color(0xFF2563EB)
                               : const Color(0xFFD97706),
                           isDone
                               ? const Color(0xFFECFDF5)

@@ -15,6 +15,7 @@ import '../../core/widgets/glass/gradient_button.dart';
 import '../../core/widgets/glass/glass_text_field.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/widgets/app_back_button.dart';
+import '../../core/widgets/credentials_delivery_dialog.dart';
 import '../../routes/app_routes.dart';
 import '../../models/company_model.dart';
 import '../../providers/company_provider.dart';
@@ -97,7 +98,7 @@ class _CompanyDirectoryScreenState extends State<CompanyDirectoryScreen> {
                 blur: 24,
                 opacity: 0.96,
                 borderRadius: BorderRadius.circular(24),
-                borderColor: const Color(0xFFD4AF37),
+                borderColor: const Color(0xFFD1D5DB),
                 padding: EdgeInsets.all(isMobile ? 16 : 28),
                 child: SingleChildScrollView(
                   child: Column(
@@ -114,10 +115,10 @@ class _CompanyDirectoryScreenState extends State<CompanyDirectoryScreen> {
                                 colors: [Color(0xFFFEF3C7), Color(0xFFFDE68A)],
                               ),
                               borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: const Color(0xFFD4AF37)),
+                              border: Border.all(color: const Color(0xFFD1D5DB)),
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(0xFFD4AF37).withValues(alpha: 0.3),
+                                  color: const Color(0xFFD1D5DB).withValues(alpha: 0.3),
                                   blurRadius: 10,
                                 ),
                               ],
@@ -155,12 +156,12 @@ class _CompanyDirectoryScreenState extends State<CompanyDirectoryScreen> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.check_circle_rounded, color: Color(0xFF047857), size: 18),
+                            const Icon(Icons.check_circle_rounded, color: Color(0xFF2563EB), size: 18),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
                                 'Company created successfully. Share these temporary login details with the tenant administrator.',
-                                style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF065F46), fontWeight: FontWeight.w600),
+                                style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF1D4ED8), fontWeight: FontWeight.w600),
                               ),
                             ),
                           ],
@@ -249,7 +250,7 @@ class _CompanyDirectoryScreenState extends State<CompanyDirectoryScreen> {
                                   onPressed: () => setModalState(() => obscurePassword = !obscurePassword),
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.copy_rounded, size: 16, color: Color(0xFFD4AF37)),
+                                  icon: const Icon(Icons.copy_rounded, size: 16, color: Color(0xFFD1D5DB)),
                                   onPressed: () {
                                     Clipboard.setData(ClipboardData(text: tempPassword));
                                     ScaffoldMessenger.of(context).showSnackBar(
@@ -280,7 +281,7 @@ class _CompanyDirectoryScreenState extends State<CompanyDirectoryScreen> {
                                   decoration: BoxDecoration(
                                     color: const Color(0xFFFEF3C7),
                                     borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: const Color(0xFFD4AF37)),
+                                    border: Border.all(color: const Color(0xFFD1D5DB)),
                                   ),
                                   child: Text(
                                     '${allowedMenus.length} Modules Allowed',
@@ -318,7 +319,7 @@ class _CompanyDirectoryScreenState extends State<CompanyDirectoryScreen> {
                         margin: const EdgeInsets.only(top: 20),
                         padding: const EdgeInsets.only(top: 14),
                         decoration: const BoxDecoration(
-                          border: Border(top: BorderSide(color: Color(0x33D4AF37), width: 1.0)),
+                          border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0)),
                         ),
                         child: Wrap(
                           alignment: WrapAlignment.end,
@@ -343,7 +344,7 @@ Login URL: https://app.stepzcrm.com
                               icon: const Icon(Icons.copy_all_rounded, size: 15, color: Color(0xFF92400E)),
                               label: Text('Copy All', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF92400E))),
                               style: OutlinedButton.styleFrom(
-                                side: const BorderSide(color: Color(0xFFD4AF37)),
+                                side: const BorderSide(color: Color(0xFFD1D5DB)),
                                 backgroundColor: const Color(0xFFFEF3C7),
                                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -649,9 +650,10 @@ Login URL: https://app.stepzcrm.com
                         children: [
                           Expanded(
                             child: GlassTextField(
-                              label: 'Temporary Password (Auto-Generated) *',
+                              label: 'Temporary Password (Auto-Generated & Emailed) *',
                               hintText: '••••••••',
                               controller: tempPasswordController,
+                              enabled: false,
                               validator: (val) => val == null || val.trim().length < 6 ? 'Password must be at least 6 characters' : null,
                             ),
                           ),
@@ -667,7 +669,7 @@ Login URL: https://app.stepzcrm.com
                               icon: const Icon(Icons.refresh_rounded, size: 15, color: Color(0xFF92400E)),
                               label: Text('Regen', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF92400E))),
                               style: OutlinedButton.styleFrom(
-                                side: const BorderSide(color: Color(0xFFD4AF37)),
+                                side: const BorderSide(color: Color(0xFFD1D5DB)),
                                 backgroundColor: const Color(0xFFFEF3C7),
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -703,7 +705,7 @@ Login URL: https://app.stepzcrm.com
                                   children: [
                                     Flexible(child: Text(p.name, overflow: TextOverflow.ellipsis)),
                                     const SizedBox(width: 8),
-                                    Text('(${p.currencySymbol}${p.priceMonthly.toStringAsFixed(0)}/mo)', style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF047857), fontWeight: FontWeight.w700)),
+                                    Text('(${p.currencySymbol}${p.priceMonthly.toStringAsFixed(0)}/mo)', style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF2563EB), fontWeight: FontWeight.w700)),
                                   ],
                                 ),
                               );
@@ -867,10 +869,10 @@ Login URL: https://app.stepzcrm.com
                               dense: true,
                               title: Text(entry.value, style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF1E293B))),
                               subtitle: entry.key == 'branches'
-                                  ? Text('Required for company to create and manage branches', style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF047857), fontWeight: FontWeight.w600))
+                                  ? Text('Required for company to create and manage branches', style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF2563EB), fontWeight: FontWeight.w600))
                                   : null,
                               value: isChecked,
-                              activeColor: const Color(0xFF047857),
+                              activeColor: const Color(0xFF2563EB),
                               onChanged: (val) {
                                 setDlgState(() {
                                   if (val == true) {
@@ -890,7 +892,7 @@ Login URL: https://app.stepzcrm.com
                         margin: const EdgeInsets.only(top: 20),
                         padding: const EdgeInsets.only(top: 14),
                         decoration: const BoxDecoration(
-                          border: Border(top: BorderSide(color: Color(0x33D4AF37), width: 1.0)),
+                          border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0)),
                         ),
                         child: Wrap(
                           alignment: WrapAlignment.end,
@@ -958,14 +960,25 @@ Login URL: https://app.stepzcrm.com
                                       if (result != null && mounted) {
                                         nav.pop();
                                         final company = result['company'] as CompanyModel;
-                                        final plan = compProv.plans.firstWhere((p) => p.code == selectedPlanId, orElse: () => compProv.plans.first);
-                                        _showCredentialsModal(
+                                        await showCredentialsDeliveryDialog(
+                                          context: context,
+                                          title: 'Company Tenant Provisioned',
+                                          roleLabel: 'Company Admin',
+                                          recipientName: adminNameController.text.trim().isNotEmpty ? adminNameController.text.trim() : 'Admin',
+                                          email: result['admin_email']?.toString() ?? adminEmail,
+                                          username: result['admin_username']?.toString() ?? adminUsername,
+                                          tempPassword: result['temp_password']?.toString() ?? adminPass,
+                                          emailSent: result['email_sent'] == true,
+                                          emailError: result['email_error']?.toString() ?? '',
                                           companyName: company.name,
-                                          adminEmail: result['admin_email'] ?? adminEmail,
-                                          adminUsername: result['admin_username'] ?? (adminUsername.isNotEmpty ? adminUsername : null),
-                                          tempPassword: result['temp_password'] ?? adminPass,
-                                          planName: plan.name,
-                                          allowedMenus: selectedMenus.toList(),
+                                          onResend: (updatedEmail, customPwd) async {
+                                            final r = await companyProvider.resetCompanyAdminPassword(
+                                              company.id,
+                                              adminEmail: updatedEmail,
+                                              password: customPwd,
+                                            );
+                                            return r ?? {'error': companyProvider.errorMessage ?? 'Failed to resend credentials'};
+                                          },
                                         );
                                       } else if (mounted) {
                                         setDlgState(() {
@@ -1097,10 +1110,10 @@ Login URL: https://app.stepzcrm.com
                               dense: true,
                               title: Text(entry.value, style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF1E293B))),
                               subtitle: entry.key == 'branches'
-                                  ? Text('Enable multi-branch addition for this company', style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF047857), fontWeight: FontWeight.w600))
+                                  ? Text('Enable multi-branch addition for this company', style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF2563EB), fontWeight: FontWeight.w600))
                                   : null,
                               value: isChecked,
-                              activeColor: const Color(0xFF047857),
+                              activeColor: const Color(0xFF2563EB),
                               onChanged: (val) {
                                 setPermState(() {
                                   if (val == true) {
@@ -1120,7 +1133,7 @@ Login URL: https://app.stepzcrm.com
                         margin: const EdgeInsets.only(top: 20),
                         padding: const EdgeInsets.only(top: 14),
                         decoration: const BoxDecoration(
-                          border: Border(top: BorderSide(color: Color(0x33D4AF37), width: 1.0)),
+                          border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0)),
                         ),
                         child: Wrap(
                           alignment: WrapAlignment.end,
@@ -1193,7 +1206,7 @@ Login URL: https://app.stepzcrm.com
                             decoration: BoxDecoration(
                               color: const Color(0xFFFEF3C7),
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: const Color(0xFFD4AF37)),
+                              border: Border.all(color: const Color(0xFFD1D5DB)),
                             ),
                             child: const Icon(Icons.lock_reset_rounded, color: Color(0xFF92400E), size: 22),
                           ),
@@ -1239,7 +1252,7 @@ Login URL: https://app.stepzcrm.com
                         margin: const EdgeInsets.only(top: 20),
                         padding: const EdgeInsets.only(top: 14),
                         decoration: const BoxDecoration(
-                          border: Border(top: BorderSide(color: Color(0x33D4AF37), width: 1.0)),
+                          border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0)),
                         ),
                         child: Wrap(
                           alignment: WrapAlignment.end,
@@ -1328,7 +1341,7 @@ Login URL: https://app.stepzcrm.com
                           ),
                           child: Icon(
                             willSuspend ? Icons.block_rounded : Icons.check_circle_rounded,
-                            color: willSuspend ? const Color(0xFFDC2626) : const Color(0xFF047857),
+                            color: willSuspend ? const Color(0xFFDC2626) : const Color(0xFF2563EB),
                             size: 22,
                           ),
                         ),
@@ -1390,7 +1403,7 @@ Login URL: https://app.stepzcrm.com
                       margin: const EdgeInsets.only(top: 20),
                       padding: const EdgeInsets.only(top: 14),
                       decoration: const BoxDecoration(
-                        border: Border(top: BorderSide(color: Color(0x33D4AF37), width: 1.0)),
+                        border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1.0)),
                       ),
                       child: Wrap(
                         alignment: WrapAlignment.end,
@@ -2003,7 +2016,7 @@ Login URL: https://app.stepzcrm.com
         Color statusColor;
         Color statusBg;
         if (isApproved) {
-          statusColor = const Color(0xFF047857);
+          statusColor = const Color(0xFF2563EB);
           statusBg = const Color(0xFFD1FAE5);
         } else if (isPending) {
           statusColor = const Color(0xFFD97706);
@@ -2098,11 +2111,11 @@ Login URL: https://app.stepzcrm.com
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.receipt_long_rounded, size: 14, color: Color(0xFF047857)),
+                        const Icon(Icons.receipt_long_rounded, size: 14, color: Color(0xFF2563EB)),
                         const SizedBox(width: 4),
                         Text(
                           'Ref: ${req.paymentReference}',
-                          style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF047857), fontWeight: FontWeight.w600),
+                          style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF2563EB), fontWeight: FontWeight.w600),
                         ),
                       ],
                     ),
@@ -2142,7 +2155,7 @@ Login URL: https://app.stepzcrm.com
                     const SizedBox(width: 10),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF047857),
+                        backgroundColor: const Color(0xFF2563EB),
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -2218,7 +2231,7 @@ Login URL: https://app.stepzcrm.com
           runSpacing: 10,
           children: [
             _buildHistoryKpiCard('Total Renewals', '${metrics.totalRenewals}', const Color(0xFF4F46E5), const Color(0xFFEEF2FF)),
-            _buildHistoryKpiCard('Yearly (Annual)', '${metrics.yearlyCount}', const Color(0xFF047857), const Color(0xFFD1FAE5)),
+            _buildHistoryKpiCard('Yearly (Annual)', '${metrics.yearlyCount}', const Color(0xFF2563EB), const Color(0xFFD1FAE5)),
             _buildHistoryKpiCard('Monthly', '${metrics.monthlyCount}', const Color(0xFF0284C7), const Color(0xFFE0F2FE)),
             _buildHistoryKpiCard('Days / Custom', '${metrics.daysCount + metrics.customDateCount}', const Color(0xFFD97706), const Color(0xFFFEF3C7)),
             _buildHistoryKpiCard('Total Paid', '₹${metrics.totalRevenue.toStringAsFixed(0)}', const Color(0xFF0F766E), const Color(0xFFCCFBF1)),
@@ -2306,7 +2319,7 @@ Login URL: https://app.stepzcrm.com
                             children: [
                               Text(
                                 '${item.currency} ${item.amountPaid.toStringAsFixed(0)}',
-                                style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w800, color: const Color(0xFF047857)),
+                                style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB)),
                               ),
                               Text(
                                 item.formattedCreatedAt,
@@ -2457,7 +2470,7 @@ Login URL: https://app.stepzcrm.com
                                 decoration: BoxDecoration(
                                   color: const Color(0xFFFEF3C7),
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: const Color(0xFFD4AF37)),
+                                  border: Border.all(color: const Color(0xFFD1D5DB)),
                                 ),
                                 child: Text(
                                   '${compProvider.companies.length} Tenants',
@@ -2678,7 +2691,7 @@ Login URL: https://app.stepzcrm.com
                 decoration: BoxDecoration(
                   color: const Color(0xFFFEF3C7),
                   borderRadius: BorderRadius.circular(5),
-                  border: Border.all(color: const Color(0xFFD4AF37)),
+                  border: Border.all(color: const Color(0xFFD1D5DB)),
                 ),
                 child: Text(
                   comp.planName,
@@ -2728,7 +2741,7 @@ Login URL: https://app.stepzcrm.com
                   _buildTileActionButton(
                     icon: comp.isActive ? Icons.pause_circle_outline_rounded : Icons.play_circle_outline_rounded,
                     label: comp.isActive ? 'Suspend' : 'Activate',
-                    color: comp.isActive ? const Color(0xFFDC2626) : const Color(0xFF047857),
+                    color: comp.isActive ? const Color(0xFFDC2626) : const Color(0xFF2563EB),
                     bgColor: comp.isActive ? const Color(0xFFFFF1F2) : const Color(0xFFF0FDF4),
                     borderColor: comp.isActive ? const Color(0xFFFECDD3) : const Color(0xFFBBF7D0),
                     onPressed: () => _confirmToggleStatus(comp),
@@ -2753,7 +2766,7 @@ Login URL: https://app.stepzcrm.com
                     _buildTileActionButton(
                       icon: Icons.payments_rounded,
                       label: 'Mark Paid (${comp.planCurrencySymbol}${comp.dueAmount.toStringAsFixed(0)} Due)',
-                      color: const Color(0xFF047857),
+                      color: const Color(0xFF2563EB),
                       bgColor: const Color(0xFFECFDF5),
                       borderColor: const Color(0xFFA7F3D0),
                       onPressed: () => _showCollectCompanyPaymentDialog(comp),
@@ -2770,9 +2783,9 @@ Login URL: https://app.stepzcrm.com
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.verified_rounded, size: 14, color: Color(0xFF047857)),
+                          const Icon(Icons.verified_rounded, size: 14, color: Color(0xFF2563EB)),
                           const SizedBox(width: 5),
-                          Text('Paid', style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF047857))),
+                          Text('Paid', style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB))),
                         ],
                       ),
                     ),
@@ -3033,7 +3046,7 @@ Login URL: https://app.stepzcrm.com
             ),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF047857),
+                backgroundColor: const Color(0xFF2563EB),
                 foregroundColor: Colors.white,
               ),
               icon: const Icon(Icons.check_circle_rounded, size: 16),
@@ -3266,7 +3279,7 @@ Login URL: https://app.stepzcrm.com
           ),
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF047857),
+              backgroundColor: const Color(0xFF2563EB),
               foregroundColor: Colors.white,
             ),
             icon: const Icon(Icons.share_rounded, size: 16),
