@@ -675,11 +675,24 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                 value: '${dash.telecallerTalkTimeMinutes}m today',
                 color: const Color(0xFF0284C7),
               ),
-              _buildMicroMetric(
-                icon: Icons.thumb_up_alt_outlined,
-                label: 'Interested Leads',
-                value: '${dash.telecallerInterestedCount} converted',
-                color: const Color(0xFF2563EB),
+              InkWell(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const LeadDirectoryScreen(initialStatusFilter: 'INTERESTED'),
+                    ),
+                  ).then((_) {
+                    if (mounted) _loadData();
+                  });
+                },
+                borderRadius: BorderRadius.circular(8),
+                child: _buildMicroMetric(
+                  icon: Icons.thumb_up_alt_outlined,
+                  label: 'Interested Leads',
+                  value: '${dash.telecallerInterestedCount} converted',
+                  color: const Color(0xFF2563EB),
+                ),
               ),
               _buildMicroMetric(
                 icon: Icons.speed_rounded,
@@ -734,7 +747,9 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
           Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const LeadDirectoryScreen()),
-          );
+          ).then((_) {
+            if (mounted) _loadData();
+          });
         },
       ),
       _StatCardItem(
@@ -749,7 +764,9 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
           Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const CallbackScreen()),
-          );
+          ).then((_) {
+            if (mounted) _loadData();
+          });
         },
       ),
       _StatCardItem(
@@ -764,7 +781,9 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
           Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const CallbackScreen()),
-          );
+          ).then((_) {
+            if (mounted) _loadData();
+          });
         },
       ),
       _StatCardItem(
@@ -781,7 +800,28 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
           Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const CallbackScreen()),
-          );
+          ).then((_) {
+            if (mounted) _loadData();
+          });
+        },
+      ),
+      _StatCardItem(
+        title: 'Completed Deals',
+        value: '${dash.telecallerCompletedLeads}',
+        subtitle: 'Closed & completed',
+        icon: Icons.verified_rounded,
+        badge: 'Closed',
+        badgeColor: const Color(0xFF10B981),
+        accentGradient: const [Color(0xFF10B981), Color(0xFF34D399)],
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const LeadDirectoryScreen(initialStatusFilter: 'COMPLETED'),
+            ),
+          ).then((_) {
+            if (mounted) _loadData();
+          });
         },
       ),
     ];
@@ -808,6 +848,8 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
               Expanded(child: _buildStatCardView(cards[3], isCompact: true)),
             ],
           ),
+          const SizedBox(height: 10),
+          _buildStatCardView(cards[4], isCompact: true),
         ],
       );
     }

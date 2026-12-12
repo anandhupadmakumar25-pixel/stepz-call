@@ -328,7 +328,7 @@ class _MasterSuperAdminScreenState extends State<MasterSuperAdminScreen> {
               icon: const Icon(Icons.copy_rounded, size: 16),
               label: const Text('Copy Credentials'),
               onPressed: () {
-                Clipboard.setData(ClipboardData(text: 'Stepz CRM Super Admin Login\nEmail: $email\nPassword: $tempPassword'));
+                Clipboard.setData(ClipboardData(text: 'Total Desk Super Admin Login\nEmail: $email\nPassword: $tempPassword'));
                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Credentials copied to clipboard!')));
               },
             ),
@@ -511,7 +511,7 @@ class _MasterSuperAdminScreenState extends State<MasterSuperAdminScreen> {
                                           style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)),
                                         ),
                                         Text(
-                                          '${comp['subdomain'] != null && comp['subdomain'].toString().isNotEmpty ? "${comp['subdomain']}.stepzcrm.com • " : ""}${comp['contact_email'] ?? ""}',
+                                          '${comp['subdomain'] != null && comp['subdomain'].toString().isNotEmpty ? "${comp['subdomain']}.totaldesk.app • " : ""}${comp['contact_email'] ?? ""}',
                                           style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
                                         ),
                                       ],

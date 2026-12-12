@@ -220,13 +220,11 @@ class Lead(TenantModel):
         ('IN_PROGRESS', 'In Progress'),
         ('CALLBACK_REQUESTED', 'Callback Requested'),
         ('INTERESTED', 'Interested'),
-        ('QUALIFIED', 'Qualified'),
         ('NOT_INTERESTED', 'Not Interested'),
         ('BUSY', 'Busy'),
         ('NO_ANSWER', 'No Answer'),
-        ('COMPLETED', 'Completed'),
+        ('COMPLETED', 'Converted / Won'),
         ('BLOCKED', 'Permanently Blocked'),
-        ('ARCHIVED', 'Archived'),
     ]
 
     branch = models.ForeignKey(
@@ -254,6 +252,8 @@ class Lead(TenantModel):
     last_name = models.CharField(max_length=128, blank=True)
     raw_phone = models.CharField(max_length=32)
     normalized_phone = models.CharField(max_length=32, db_index=True)
+    secondary_phone = models.CharField(max_length=32, blank=True, default='')
+    business_name = models.CharField(max_length=255, blank=True, default='')
     email = models.EmailField(blank=True)
     city = models.CharField(max_length=100, blank=True)
     state = models.CharField(max_length=100, blank=True)
@@ -320,3 +320,52 @@ class LeadAssignmentHistory(TenantModel):
 
     def __str__(self):
         return f"Lead {self.lead_id} assigned to {self.assigned_to.email} by {self.assignment_method}"
+
+
+class Customer(TenantModel):
+    """
+    Active customer promoted from a Converted/Won (COMPLETED) Lead
+    or created directly for repeat billing and dealings history tracking.
+    """
+    source_lead = models.OneToOneField(
+        Lead,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='customer_profile',
+    )
+    branch = models.ForeignKey(
+        Branch,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='customers',
+    )
+    account_manager = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='managed_customers',
+    )
+    name = models.CharField(max_length=255)
+    business_name = models.CharField(max_length=255, blank=True, default='')
+    phone = models.CharField(max_length=32, db_index=True)
+    normalized_phone = models.CharField(max_length=32, blank=True, default='', db_index=True)
+    secondary_phone = models.CharField(max_length=32, blank=True, default='')
+    email = models.EmailField(blank=True, default='')
+    address = models.TextField(blank=True, default='')
+    city = models.CharField(max_length=100, blank=True, default='')
+    state = models.CharField(max_length=100, blank=True, default='')
+    gstin_trn = models.CharField(max_length=64, blank=True, default='')
+    client_code = models.CharField(max_length=64, blank=True, default='')
+    notes = models.TextField(blank=True, default='')
+    is_active = models.BooleanField(default=True, db_index=True)
+    converted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-converted_at', '-created_at']
+
+    def __str__(self):
+        label = f"{self.business_name} - {self.name}" if self.business_name else self.name
+        return f"{label} ({self.phone})"

@@ -279,7 +279,7 @@ class BillingProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
       // Background sync overview & invoices
-      fetchBillingOverview();
+      fetchBillingOverview(useLastDateRange: true);
       fetchInvoices();
       fetchQuotations();
       return invoice;
@@ -337,7 +337,7 @@ class BillingProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
       // Background sync overview & products
-      fetchBillingOverview();
+      fetchBillingOverview(useLastDateRange: true);
       fetchProducts();
       return newInv;
     } on ApiException catch (e) {
@@ -370,7 +370,7 @@ class BillingProvider extends ChangeNotifier {
       }
       _isLoading = false;
       notifyListeners();
-      fetchBillingOverview();
+      fetchBillingOverview(useLastDateRange: true);
       return updated;
     } on ApiException catch (e) {
       _errorMessage = e.message;
@@ -469,7 +469,7 @@ class BillingProvider extends ChangeNotifier {
 
       _isLoading = false;
       notifyListeners();
-      fetchBillingOverview();
+      fetchBillingOverview(useLastDateRange: true);
       fetchReceiptVouchers();
       return true;
     } on ApiException catch (e) {
@@ -582,9 +582,26 @@ class BillingProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> fetchBillingOverview() async {
+  String? _overviewDateFrom;
+  String? _overviewDateTo;
+
+  Future<void> fetchBillingOverview({
+    String? dateFrom,
+    String? dateTo,
+    bool useLastDateRange = false,
+  }) async {
     try {
-      final res = await ApiClient.get('/billing/overview/');
+      if (!useLastDateRange) {
+        _overviewDateFrom = dateFrom;
+        _overviewDateTo = dateTo;
+      }
+      final df = useLastDateRange ? _overviewDateFrom : dateFrom;
+      final dt = useLastDateRange ? _overviewDateTo : dateTo;
+      final params = <String>[];
+      if (df != null && df.isNotEmpty) params.add('date_from=$df');
+      if (dt != null && dt.isNotEmpty) params.add('date_to=$dt');
+      final query = params.isEmpty ? '' : '?${params.join('&')}';
+      final res = await ApiClient.get('/billing/overview/$query');
       if (res is Map<String, dynamic>) {
         _billingOverview = BillingOverviewModel.fromJson(res);
         notifyListeners();

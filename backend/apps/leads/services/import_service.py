@@ -99,6 +99,17 @@ class LeadImportService:
         for idx, row in enumerate(raw_rows, start=1):
             name_val = row.get(column_mapping.get('name', 'Name'), '').strip()
             phone_val = row.get(column_mapping.get('phone', 'Phone'), '').strip()
+            secondary_phone_val = (
+                row.get(column_mapping.get('secondary_phone', 'Contact Number 2'), '')
+                or row.get('Secondary Phone', '')
+                or row.get('Phone 2', '')
+                or row.get('Alternate Phone', '')
+            ).strip()
+            business_name_val = (
+                row.get(column_mapping.get('business_name', 'Business Name'), '')
+                or row.get('Company Name', '')
+                or row.get('Company', '')
+            ).strip()
             email_val = row.get(column_mapping.get('email', 'Email'), '').strip()
             city_val = row.get(column_mapping.get('city', 'City'), '').strip()
             state_val = row.get(column_mapping.get('state', 'State'), '').strip()
@@ -175,6 +186,8 @@ class LeadImportService:
                 'name': name_val,
                 'raw_phone': phone_val,
                 'normalized_phone': normalized_phone,
+                'secondary_phone': secondary_phone_val,
+                'business_name': business_name_val,
                 'email': email_val,
                 'city': city_val,
                 'state': state_val,
@@ -240,6 +253,8 @@ class LeadImportService:
                     last_name=last_name,
                     raw_phone=item['raw_phone'],
                     normalized_phone=norm_phone,
+                    secondary_phone=item.get('secondary_phone', ''),
+                    business_name=item.get('business_name', ''),
                     email=item.get('email', ''),
                     city=item.get('city', ''),
                     state=item.get('state', ''),

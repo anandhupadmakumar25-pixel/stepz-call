@@ -70,12 +70,15 @@ class CallAttemptListCreateView(views.APIView):
             if outcome == 'CALLBACK_REQUESTED':
                 lead.status = 'CALLBACK_REQUESTED'
             elif outcome in ['INTERESTED', 'QUALIFIED']:
-                lead.status = outcome
-            elif outcome in ['NOT_INTERESTED', 'BUSY', 'NO_ANSWER']:
+                lead.status = 'INTERESTED'
+            elif outcome in ['NOT_INTERESTED', 'BUSY', 'NO_ANSWER', 'COMPLETED']:
                 lead.status = outcome
             else:
                 lead.status = 'IN_PROGRESS'
             lead.save(update_fields=['status'])
+            if lead.status == 'COMPLETED':
+                from apps.leads.customer_service import convert_lead_to_customer
+                convert_lead_to_customer(lead, converted_by=user)
 
             # Handle callback scheduling if requested
             if (outcome == 'CALLBACK_REQUESTED' or data.get('schedule_callback')) and data.get('callback_time'):

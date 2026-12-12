@@ -22,9 +22,12 @@ class ConvertQuotationDialog extends StatefulWidget {
 class _NegotiatedItemEntry {
   String rowType;
   final TextEditingController titleController;
+  final TextEditingController itemCodeController;
   final TextEditingController descriptionController;
+  final TextEditingController itemDescriptionController;
   final TextEditingController qtyController;
   final TextEditingController rateController;
+  final TextEditingController cstController;
   final TextEditingController taxController;
   final TextEditingController discountController;
   final TextEditingController totalController;
@@ -33,17 +36,23 @@ class _NegotiatedItemEntry {
   _NegotiatedItemEntry({
     this.rowType = 'ITEM',
     String title = '',
+    String itemCode = '',
     String description = '',
+    String itemDescription = '',
     double qty = 1,
     double rate = 0.0,
+    double cst = 0.0,
     double tax = 18,
     double discount = 0,
     double total = 0.0,
     Map<String, String> customFields = const {},
   })  : titleController = TextEditingController(text: title),
+        itemCodeController = TextEditingController(text: itemCode),
         descriptionController = TextEditingController(text: description),
+        itemDescriptionController = TextEditingController(text: itemDescription),
         qtyController = TextEditingController(text: qty == qty.roundToDouble() ? qty.toInt().toString() : qty.toString()),
         rateController = TextEditingController(text: rate > 0 ? rate.toStringAsFixed(2) : '0.00'),
+        cstController = TextEditingController(text: cst > 0 ? cst.toStringAsFixed(2) : '0.00'),
         taxController = TextEditingController(text: tax.toStringAsFixed(0)),
         discountController = TextEditingController(text: discount.toStringAsFixed(0)),
         totalController = TextEditingController(text: total > 0 ? total.toStringAsFixed(2) : '0.00') {
@@ -56,9 +65,12 @@ class _NegotiatedItemEntry {
 
   void dispose() {
     titleController.dispose();
+    itemCodeController.dispose();
     descriptionController.dispose();
+    itemDescriptionController.dispose();
     qtyController.dispose();
     rateController.dispose();
+    cstController.dispose();
     taxController.dispose();
     discountController.dispose();
     totalController.dispose();
@@ -78,6 +90,7 @@ class _NegotiatedItemEntry {
 
   double get quantity => isSectionTitle ? 0.0 : (double.tryParse(qtyController.text) ?? 1.0);
   double get rate => isSectionTitle ? 0.0 : (double.tryParse(rateController.text) ?? 0.0);
+  double get cst => isSectionTitle ? 0.0 : (double.tryParse(cstController.text) ?? 0.0);
   double get taxPercent => isSectionTitle ? 0.0 : (double.tryParse(taxController.text) ?? 0.0);
   double get discountPercent => isSectionTitle ? 0.0 : (double.tryParse(discountController.text) ?? 0.0);
 
@@ -112,10 +125,13 @@ class _NegotiatedItemEntry {
     return QuotationItemModel(
       rowType: rowType,
       title: titleController.text.trim(),
+      itemCode: itemCodeController.text.trim(),
       description: descriptionController.text.trim(),
+      itemDescription: itemDescriptionController.text.trim(),
       customFields: customFields,
       quantity: effQty,
       unitPrice: effRate,
+      cst: cst,
       taxPercent: effTax,
       discountPercent: discountPercent,
       total: effTotal,
@@ -153,9 +169,12 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
         final entry = _NegotiatedItemEntry(
           rowType: it.rowType,
           title: it.title,
+          itemCode: it.itemCode,
           description: it.description,
+          itemDescription: it.itemDescription,
           qty: it.quantity,
           rate: it.unitPrice,
+          cst: it.cst,
           tax: it.taxPercent,
           discount: it.discountPercent,
           total: it.total,
@@ -492,12 +511,23 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
   }
 
   double get _finalGrandTotal {
-    return _items.where((it) => !it.isSectionTitle).fold(0.0, (acc, it) {
+    final raw = _items.where((it) => !it.isSectionTitle).fold(0.0, (acc, it) {
       return acc + it.computeLineTotal(showPrice: _showPrice, showQty: _showQty, showTax: _showTax);
     }) - _specialNegotiationDiscount;
+    return raw < 0 ? 0.0 : raw;
   }
 
   Future<void> _submitConversion({bool useOriginalQuote = false}) async {
+    if (!useOriginalQuote && !(_formKey.currentState?.validate() ?? true)) {
+      return;
+    }
+    final validItems = _items.where((i) => i.isValid).toList();
+    if (!useOriginalQuote && validItems.where((i) => !i.isSectionTitle).isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please add at least one valid line item before converting.'), backgroundColor: Color(0xFFDC2626)),
+      );
+      return;
+    }
     final q = widget.quotation;
     final provider = context.read<BillingProvider>();
     setState(() => _isConverting = true);

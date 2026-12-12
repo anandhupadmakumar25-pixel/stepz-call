@@ -38,7 +38,7 @@ class QuotationSerializer(serializers.ModelSerializer):
     class Meta:
         model = Quotation
         fields = [
-            'id', 'quotation_number', 'lead', 'lead_name', 'branch', 'branch_name',
+            'id', 'quotation_number', 'lead', 'lead_name', 'customer', 'branch', 'branch_name',
             'customer_name', 'customer_phone', 'customer_email', 'customer_address',
             'client_code', 'sales_rep_name', 'incoterms', 'location', 'contact_person', 'cr_number',
             'currency', 'created_by', 'created_by_name', 'created_by_phone', 'date', 'valid_until',
@@ -63,7 +63,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
     class Meta:
         model = Invoice
         fields = [
-            'id', 'invoice_number', 'quotation', 'quotation_number', 'lead', 'branch', 'branch_name',
+            'id', 'invoice_number', 'quotation', 'quotation_number', 'lead', 'customer', 'branch', 'branch_name',
             'customer_name', 'customer_phone', 'customer_email', 'customer_address',
             'client_code', 'sales_rep_name', 'incoterms', 'location', 'contact_person', 'cr_number',
             'currency', 'created_by', 'created_by_name', 'created_by_phone', 'date', 'due_date',

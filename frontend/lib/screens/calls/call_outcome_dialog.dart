@@ -7,6 +7,7 @@ import '../../core/widgets/glass/glass_card.dart';
 import '../../core/widgets/glass/gradient_button.dart';
 import '../../core/widgets/glass/glass_text_field.dart';
 import '../../providers/call_provider.dart';
+import '../../providers/dashboard_provider.dart';
 import '../../providers/lead_provider.dart';
 import '../../providers/recording_provider.dart';
 
@@ -49,7 +50,6 @@ class _CallOutcomeDialogState extends State<CallOutcomeDialog> with WidgetsBindi
     'CALLBACK_REQUESTED',
     'INTERESTED',
     'NOT_INTERESTED',
-    'QUALIFIED',
     'OTHER',
   ];
 
@@ -179,6 +179,7 @@ class _CallOutcomeDialogState extends State<CallOutcomeDialog> with WidgetsBindi
 
     if (success) {
       context.read<LeadProvider>().fetchLeadDetail(widget.leadId);
+      context.read<DashboardProvider>().fetchTelecallerDashboard();
       Navigator.of(context).pop(true);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(

@@ -81,6 +81,11 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
   void initState() {
     super.initState();
     _selectedViewTab = widget.initialTab;
+    final now = DateTime.now();
+    final todayStr =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    _dateFrom = todayStr;
+    _dateTo = todayStr;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadData();
     });
@@ -98,8 +103,8 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
 
   Future<void> _loadData() async {
     final provider = context.read<BillingProvider>();
-    await provider.fetchBillingOverview();
     await Future.wait([
+      provider.fetchBillingOverview(dateFrom: _dateFrom, dateTo: _dateTo),
       provider.fetchInvoices(
         status: _selectedInvoiceStatus == 'ALL' ? null : _selectedInvoiceStatus,
         dateFrom: _dateFrom,
@@ -367,6 +372,8 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
 
                   // Date Range Filter Bar
                   DateRangeFilterBar(
+                    initialPreset: DatePreset.today,
+                    allTimeLast: true,
                     onChanged: (from, to) {
                       _dateFrom = from;
                       _dateTo = to;
@@ -1422,20 +1429,21 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Expanded(
-                            child: ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF059669),
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                elevation: 0,
+                          if (quote.status != 'PENDING_APPROVAL' && quote.status != 'REJECTED')
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF059669),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(vertical: 8),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  elevation: 0,
+                                ),
+                                icon: const Icon(Icons.receipt_long_rounded, size: 14),
+                                label: Text('Convert', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
+                                onPressed: () => _handleConvertQuotation(quote),
                               ),
-                              icon: const Icon(Icons.receipt_long_rounded, size: 14),
-                              label: Text('Convert', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
-                              onPressed: () => _handleConvertQuotation(quote),
                             ),
-                          ),
                         ],
                       ],
                     ),
@@ -1459,6 +1467,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                         message: 'Opening WhatsApp...',
                         task: () => PdfInvoiceService.shareQuotationToWhatsApp(
                           quote,
+                          companyName: context.read<AuthProvider>().currentUser?.companyName ?? 'Total Desk',
                           defaultCountryCode: context.read<AuthProvider>().currentUser?.companyCountryCode ?? '+91',
                         ),
                       ),
@@ -1512,18 +1521,19 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                               }
                             },
                           ),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF059669),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                              elevation: 0,
+                          if (quote.status != 'PENDING_APPROVAL' && quote.status != 'REJECTED')
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF059669),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                elevation: 0,
+                              ),
+                              icon: const Icon(Icons.receipt_long_rounded, size: 15),
+                              label: Text('Convert to Fixed Bill', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
+                              onPressed: () => _handleConvertQuotation(quote),
                             ),
-                            icon: const Icon(Icons.receipt_long_rounded, size: 15),
-                            label: Text('Convert to Fixed Bill', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
-                            onPressed: () => _handleConvertQuotation(quote),
-                          ),
                         ],
                       ],
                     ),

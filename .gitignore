@@ -24,7 +24,9 @@ frontend/.pub/
 frontend/build/
 frontend/ios/Flutter/Generated.xcconfig
 frontend/android/.gradle
+frontend/android/build/
 frontend/android/local.properties
+frontend/web/downloads/*.apk
 
 # IDE & OS
 .vscode/

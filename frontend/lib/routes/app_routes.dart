@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../screens/auth/login_screen.dart';
+import '../screens/auth/download_app_screen.dart';
 import '../screens/layout/main_layout.dart';
 import '../screens/leads/lead_detail_screen.dart';
 import '../screens/tasks/create_calling_task_screen.dart';
@@ -11,8 +12,10 @@ import '../models/company_model.dart';
 class AppRoutes {
   static const String root = '/';
   static const String login = '/login';
+  static const String downloadApp = '/download-app';
   static const String dashboard = '/dashboard';
   static const String leads = '/leads';
+  static const String customers = '/customers';
   static const String leadDetail = '/leads/detail';
   static const String tasks = '/tasks';
   static const String createTask = '/tasks/create';
@@ -46,10 +49,22 @@ class AppRoutes {
           builder: (_) => const LoginScreen(),
         );
 
+      case downloadApp:
+        return MaterialPageRoute(
+          settings: settings,
+          builder: (_) => const DownloadAppScreen(),
+        );
+
       case leads:
         return MaterialPageRoute(
           settings: settings,
           builder: (_) => const MainLayout(initialRouteKey: 'leads'),
+        );
+
+      case customers:
+        return MaterialPageRoute(
+          settings: settings,
+          builder: (_) => const MainLayout(initialRouteKey: 'customers'),
         );
 
       case leadDetail:

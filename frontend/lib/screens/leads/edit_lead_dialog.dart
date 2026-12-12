@@ -21,6 +21,8 @@ class _EditLeadDialogState extends State<EditLeadDialog> {
   late TextEditingController _firstNameController;
   late TextEditingController _lastNameController;
   late TextEditingController _phoneController;
+  late TextEditingController _secondaryPhoneController;
+  late TextEditingController _businessNameController;
   late TextEditingController _emailController;
   late TextEditingController _cityController;
   late TextEditingController _stateController;
@@ -37,13 +39,11 @@ class _EditLeadDialogState extends State<EditLeadDialog> {
     {'value': 'IN_PROGRESS', 'label': 'In Progress'},
     {'value': 'CALLBACK_REQUESTED', 'label': 'Callback Requested'},
     {'value': 'INTERESTED', 'label': '⭐ Interested'},
-    {'value': 'QUALIFIED', 'label': 'Qualified'},
     {'value': 'NOT_INTERESTED', 'label': 'Not Interested'},
     {'value': 'BUSY', 'label': 'Busy'},
     {'value': 'NO_ANSWER', 'label': 'No Answer'},
-    {'value': 'COMPLETED', 'label': 'Completed / Won'},
+    {'value': 'COMPLETED', 'label': 'Converted / Won'},
     {'value': 'BLOCKED', 'label': 'Permanently Blocked'},
-    {'value': 'ARCHIVED', 'label': 'Archived'},
   ];
 
   @override
@@ -52,6 +52,8 @@ class _EditLeadDialogState extends State<EditLeadDialog> {
     _firstNameController = TextEditingController(text: widget.lead.firstName);
     _lastNameController = TextEditingController(text: widget.lead.lastName);
     _phoneController = TextEditingController(text: widget.lead.phoneNumber);
+    _secondaryPhoneController = TextEditingController(text: widget.lead.secondaryPhone);
+    _businessNameController = TextEditingController(text: widget.lead.businessName);
     _emailController = TextEditingController(text: widget.lead.email);
     _cityController = TextEditingController(text: widget.lead.city);
     _stateController = TextEditingController(text: widget.lead.state);
@@ -68,6 +70,8 @@ class _EditLeadDialogState extends State<EditLeadDialog> {
     _firstNameController.dispose();
     _lastNameController.dispose();
     _phoneController.dispose();
+    _secondaryPhoneController.dispose();
+    _businessNameController.dispose();
     _emailController.dispose();
     _cityController.dispose();
     _stateController.dispose();
@@ -85,6 +89,8 @@ class _EditLeadDialogState extends State<EditLeadDialog> {
       'first_name': _firstNameController.text.trim(),
       'last_name': _lastNameController.text.trim(),
       'raw_phone': _phoneController.text.trim(),
+      'secondary_phone': _secondaryPhoneController.text.trim(),
+      'business_name': _businessNameController.text.trim(),
       'email': _emailController.text.trim(),
       'city': _cityController.text.trim(),
       'state': _stateController.text.trim(),
@@ -316,6 +322,29 @@ class _EditLeadDialogState extends State<EditLeadDialog> {
                                 controller: _emailController,
                                 icon: Icons.email_outlined,
                                 keyboardType: TextInputType.emailAddress,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Contact Number 2 & Business Name Row (Optional)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _buildTextField(
+                                label: 'Contact Number 2',
+                                controller: _secondaryPhoneController,
+                                icon: Icons.phone_forwarded_outlined,
+                                keyboardType: TextInputType.phone,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _buildTextField(
+                                label: 'Business Name',
+                                controller: _businessNameController,
+                                icon: Icons.business_outlined,
                               ),
                             ),
                           ],

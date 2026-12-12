@@ -13,7 +13,9 @@ from apps.leads.views import (
     LeadReassignView,
     PermanentRegistryListView,
     CallingTaskListCreateView,
-    CallingTaskDetailView
+    CallingTaskDetailView,
+    CustomerListCreateView,
+    CustomerDetailView,
 )
 
 urlpatterns = [
@@ -31,4 +33,6 @@ urlpatterns = [
     path('bulk-assign/', LeadBulkAssignView.as_view(), name='lead_bulk_assign'),
     path('reassign/', LeadReassignView.as_view(), name='lead_reassign'),
     path('permanent-registry/', PermanentRegistryListView.as_view(), name='permanent_registry_list'),
+    path('customers/', CustomerListCreateView.as_view(), name='customer_list_create'),
+    path('customers/<uuid:pk>/', CustomerDetailView.as_view(), name='customer_detail'),
 ]

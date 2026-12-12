@@ -399,7 +399,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Stepz Attendance & Field Log',
+                              'Smart Attendance & Field Log',
                               style: GoogleFonts.inter(
                                 fontSize: isMobile ? 18 : 22,
                                 fontWeight: FontWeight.w800,

@@ -7,7 +7,8 @@ from apps.leads.models import (
     ImportBatch,
     ImportRowError,
     PermanentPhoneNumberRegistry,
-    LeadAssignmentHistory
+    LeadAssignmentHistory,
+    Customer,
 )
 
 class BranchSerializer(serializers.ModelSerializer):
@@ -100,7 +101,7 @@ class CallingTaskSerializer(serializers.ModelSerializer):
             if obj.status == 'IN_PROGRESS':
                 return 50
             return 0
-        done = obj.leads.filter(status__in=['COMPLETED', 'QUALIFIED', 'NOT_INTERESTED']).count()
+        done = obj.leads.filter(status__in=['COMPLETED', 'INTERESTED', 'NOT_INTERESTED']).count()
         return round((done / total) * 100, 1)
 
 class LeadSerializer(serializers.ModelSerializer):
@@ -118,6 +119,7 @@ class LeadSerializer(serializers.ModelSerializer):
         model = Lead
         fields = [
             'id', 'first_name', 'last_name', 'full_name', 'raw_phone', 'normalized_phone',
+            'secondary_phone', 'business_name',
             'email', 'city', 'state', 'source', 'status', 'branch', 'branch_name',
             'category', 'category_name', 'category_color', 'task', 'task_title',
             'assigned_to', 'assigned_to_name', 'notes',
@@ -177,3 +179,42 @@ class BulkAssignSerializer(serializers.Serializer):
         required=True,
         help_text="List of {employee_id: uuid, percentage: float, count: int}"
     )
+
+
+class CustomerSerializer(serializers.ModelSerializer):
+    branch_name = serializers.CharField(source='branch.name', read_only=True, default='')
+    account_manager_name = serializers.CharField(source='account_manager.full_name', read_only=True, default='')
+    quotations_count = serializers.SerializerMethodField()
+    invoices_count = serializers.SerializerMethodField()
+    total_invoiced = serializers.SerializerMethodField()
+    total_paid = serializers.SerializerMethodField()
+    balance_due = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Customer
+        fields = [
+            'id', 'source_lead', 'branch', 'branch_name', 'account_manager', 'account_manager_name',
+            'name', 'business_name', 'phone', 'normalized_phone', 'secondary_phone',
+            'email', 'address', 'city', 'state', 'gstin_trn', 'client_code', 'notes',
+            'is_active', 'converted_at', 'created_at', 'updated_at',
+            'quotations_count', 'invoices_count', 'total_invoiced', 'total_paid', 'balance_due',
+        ]
+        read_only_fields = [
+            'id', 'source_lead', 'normalized_phone', 'branch_name', 'account_manager_name',
+            'converted_at', 'created_at', 'updated_at',
+        ]
+
+    def get_quotations_count(self, obj):
+        return obj.quotations.count()
+
+    def get_invoices_count(self, obj):
+        return obj.invoices.count()
+
+    def get_total_invoiced(self, obj):
+        return float(sum((inv.grand_total or 0) for inv in obj.invoices.all()))
+
+    def get_total_paid(self, obj):
+        return float(sum((inv.amount_paid or 0) for inv in obj.invoices.all()))
+
+    def get_balance_due(self, obj):
+        return max(0.0, self.get_total_invoiced(obj) - self.get_total_paid(obj))

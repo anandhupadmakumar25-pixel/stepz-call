@@ -342,7 +342,7 @@ class _SuperAdminManagementDialogState extends State<SuperAdminManagementDialog>
             icon: const Icon(Icons.copy_rounded, size: 16),
             label: const Text('Copy Credentials'),
             onPressed: () {
-              Clipboard.setData(ClipboardData(text: 'Stepz CRM Super Admin Login\nEmail: $email\nPassword: $tempPassword'));
+              Clipboard.setData(ClipboardData(text: 'Total Desk Super Admin Login\nEmail: $email\nPassword: $tempPassword'));
               ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Credentials copied to clipboard!')));
             },
           ),

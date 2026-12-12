@@ -3,6 +3,7 @@ class QuotationItemModel {
   final String title; // Section Title header
   final String itemCode; // Item Code (e.g. from PDF)
   final String description;
+  final String itemDescription; // Optional specs/details shown below item name
   final Map<String, String> customFields; // { columnTitle: value }
   final double quantity;
   final double unitPrice;
@@ -22,6 +23,7 @@ class QuotationItemModel {
     this.title = '',
     this.itemCode = '',
     required this.description,
+    this.itemDescription = '',
     this.customFields = const {},
     this.quantity = 1,
     this.unitPrice = 0.0,
@@ -52,6 +54,7 @@ class QuotationItemModel {
       title: json['title']?.toString() ?? '',
       itemCode: json['item_code']?.toString() ?? json['itemCode']?.toString() ?? '',
       description: json['description']?.toString() ?? json['name']?.toString() ?? '',
+      itemDescription: json['item_description']?.toString() ?? json['itemDescription']?.toString() ?? json['details']?.toString() ?? '',
       customFields: parseCustomFields(json['custom_fields'] ?? json['customFields']),
       quantity: parseNum(json['quantity'] ?? json['qty']),
       unitPrice: parseNum(json['unit_price'] ?? json['unitPrice'] ?? json['price']),
@@ -68,6 +71,7 @@ class QuotationItemModel {
       'title': title,
       'item_code': itemCode,
       'description': description,
+      if (itemDescription.isNotEmpty) 'item_description': itemDescription,
       'custom_fields': customFields,
       'quantity': quantity,
       'unit_price': unitPrice,

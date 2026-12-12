@@ -416,17 +416,22 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Stepz Attendance',
+                            'Smart Attendance',
                             style: GoogleFonts.inter(
                               fontSize: 15,
                               fontWeight: FontWeight.w800,
-                              color: const Color(0xFF0F172A),
+                              color: const Color(0xFF0F172A)
+                              
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            isFieldStaff ? 'Field Staff Track Mode' : 'Office Geofence (100m Perimeter)',
+                            isFieldStaff
+                                ? 'Field Staff Track Mode'
+                                : (_closestBranch != null
+                                    ? 'Office Geofence (${_closestBranch!.radiusMeters > 0 ? _closestBranch!.radiusMeters : 100}m Perimeter)'
+                                    : 'Live GPS Attendance'),
                             style: GoogleFonts.inter(
                               fontSize: 11,
                               fontWeight: FontWeight.w500,
@@ -548,21 +553,25 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          _isInsideGeofence
-                              ? 'Inside Office Geofence'
-                              : 'Outside Assigned Office Geofence',
+                          _closestBranch == null
+                              ? 'GPS Location Ready'
+                              : (_isInsideGeofence
+                                  ? 'Inside Office Geofence'
+                                  : 'Outside Assigned Office Geofence'),
                           style: GoogleFonts.inter(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: _isInsideGeofence ? const Color(0xFF10B981) : const Color(0xFFD97706),
+                            color: _closestBranch == null
+                                ? const Color(0xFF2563EB)
+                                : (_isInsideGeofence ? const Color(0xFF10B981) : const Color(0xFFD97706)),
                           ),
                         ),
                         Text(
                           _closestBranch != null && _distanceToClosestBranchMeters != null
-                              ? '${_distanceToClosestBranchMeters!.toStringAsFixed(0)}m from "${_closestBranch!.name}" (Max ${_closestBranch!.radiusMeters}m${_currentPosition != null ? " · GPS ±${_currentPosition!.accuracy.toStringAsFixed(0)}m" : ""})'
+                              ? '${_distanceToClosestBranchMeters!.toStringAsFixed(0)}m from "${_closestBranch!.name}" (Max ${_closestBranch!.radiusMeters > 0 ? _closestBranch!.radiusMeters : 100}m${_currentPosition != null ? " · GPS ±${_currentPosition!.accuracy.toStringAsFixed(0)}m" : ""})'
                               : (_currentPosition != null
-                                  ? 'GPS: ${_currentPosition!.latitude.toStringAsFixed(4)}, ${_currentPosition!.longitude.toStringAsFixed(4)} (±${_currentPosition!.accuracy.toStringAsFixed(0)}m)'
-                                  : 'No office coordinates configured yet'),
+                                  ? 'No branch geofence configured · GPS ready (±${_currentPosition!.accuracy.toStringAsFixed(0)}m)'
+                                  : 'No branch geofence configured'),
                           style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
                         ),
                       ],

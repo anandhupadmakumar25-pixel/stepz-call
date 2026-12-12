@@ -442,7 +442,7 @@ class _EditCompanyDialogState extends State<EditCompanyDialog> {
                     onFieldSubmitted: (_) { if (!_isSaving) _handleSave(); },
                     style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600),
                     decoration: InputDecoration(
-                      hintText: 'e.g. Stepz Digital Solutions Pvt Ltd',
+                      hintText: 'e.g. Acme Digital Solutions Pvt Ltd',
                       prefixIcon: const Icon(Icons.business_outlined, size: 18),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),

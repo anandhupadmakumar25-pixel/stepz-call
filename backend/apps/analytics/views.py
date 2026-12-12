@@ -265,12 +265,24 @@ class TelecallerDashboardMetricsView(views.APIView):
             employee=user
         ).order_by('-created_at')[:8]
 
-        interested_count = CallAttempt.objects.filter(
-            company=company,
-            employee=user,
-            created_at__date=today,
-            outcome='INTERESTED'
-        ).count()
+        from apps.leads.models import Lead as LeadModel
+        call_interested_ids = set(
+            CallAttempt.objects.filter(
+                company=company,
+                employee=user,
+                created_at__date=today,
+                outcome__in=['INTERESTED', 'QUALIFIED'],
+            ).values_list('lead_id', flat=True)
+        )
+        lead_interested_ids = set(
+            LeadModel.objects.filter(
+                company=company,
+                assigned_to=user,
+                updated_at__date=today,
+                status__in=['INTERESTED', 'QUALIFIED'],
+            ).values_list('id', flat=True)
+        )
+        interested_count = len(call_interested_ids | lead_interested_ids)
 
         total_duration = CallAttempt.objects.filter(
             company=company,

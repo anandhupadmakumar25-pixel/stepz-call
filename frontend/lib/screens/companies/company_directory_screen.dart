@@ -38,7 +38,7 @@ class _CompanyDirectoryScreenState extends State<CompanyDirectoryScreen> {
   final Map<String, String> _availableMenus = {
     'branches': 'Branches & Multi-Office',
     'employees': 'Employee & Role Management',
-    'attendance': 'Stepz Attendance & Geofencing',
+    'attendance': 'Attendance & Geofencing',
     'leave': 'Leave & Holiday Management',
     'payroll': 'HR Payroll & Payslips',
     'delegation': 'Role & Section Delegation',
@@ -328,13 +328,13 @@ class _CompanyDirectoryScreenState extends State<CompanyDirectoryScreen> {
                           children: [
                             OutlinedButton.icon(
                               onPressed: () {
-                                final credentialsText = '''--- Stepz CRM Tenant Credentials ---
+                                final credentialsText = '''--- Total Desk Tenant Credentials ---
 Company: $companyName
 ${adminUsername != null && adminUsername.isNotEmpty ? "Admin Username: $adminUsername\n" : ""}Admin Email: $adminEmail
 Temporary Password: $tempPassword
 Plan: $planName
 Permitted Modules: ${allowedMenus.join(', ')}
-Login URL: https://app.stepzcrm.com
+Login URL: https://totaldesk.app
 ------------------------------------''';
                                 Clipboard.setData(ClipboardData(text: credentialsText));
                                 ScaffoldMessenger.of(context).showSnackBar(

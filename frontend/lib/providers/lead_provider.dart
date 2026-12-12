@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import '../core/network/api_client.dart';
 import '../models/lead_model.dart';
+import '../models/customer_model.dart';
 
 class LeadProvider extends ChangeNotifier {
   List<LeadModel> _leads = [];
   LeadModel? _selectedLead;
+  List<CustomerModel> _customers = [];
+  CustomerModel? _selectedCustomer;
   bool _isLoading = false;
   String? _errorMessage;
 
@@ -19,6 +22,8 @@ class LeadProvider extends ChangeNotifier {
 
   List<LeadModel> get leads => _leads;
   LeadModel? get selectedLead => _selectedLead;
+  List<CustomerModel> get customers => _customers;
+  CustomerModel? get selectedCustomer => _selectedCustomer;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   List<BranchModel> get branches => _branches;
@@ -622,5 +627,105 @@ class LeadProvider extends ChangeNotifier {
       notifyListeners();
       return false;
     }
+  }
+
+  // ── Customers & Dealings History ──────────────────────────────────────────
+
+  Future<void> fetchCustomers({
+    String? branchId,
+    String? search,
+    String? dateFrom,
+    String? dateTo,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final params = <String>[];
+      if (branchId != null && branchId.isNotEmpty && branchId != 'ALL') {
+        params.add('branch=$branchId');
+      }
+      if (search != null && search.trim().isNotEmpty) {
+        params.add('search=${Uri.encodeComponent(search.trim())}');
+      }
+      if (dateFrom != null && dateFrom.isNotEmpty) {
+        params.add('date_from=$dateFrom');
+      }
+      if (dateTo != null && dateTo.isNotEmpty) {
+        params.add('date_to=$dateTo');
+      }
+      final query = params.isEmpty ? '' : '?${params.join('&')}';
+      final res = await ApiClient.get('/leads/customers/$query');
+      if (res is List) {
+        _customers = res
+            .whereType<Map<String, dynamic>>()
+            .map(CustomerModel.fromJson)
+            .toList();
+      }
+    } catch (e) {
+      _errorMessage = e.toString();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<CustomerModel?> fetchCustomerDetail(String customerId) async {
+    try {
+      final res = await ApiClient.get('/leads/customers/$customerId/');
+      if (res is Map<String, dynamic>) {
+        _selectedCustomer = CustomerModel.fromJson(res);
+        notifyListeners();
+        return _selectedCustomer;
+      }
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+    }
+    return null;
+  }
+
+  Future<CustomerModel?> createCustomer(Map<String, dynamic> payload) async {
+    _errorMessage = null;
+    try {
+      final res = await ApiClient.post('/leads/customers/', payload);
+      if (res is Map<String, dynamic>) {
+        final created = CustomerModel.fromJson(res);
+        _customers.insert(0, created);
+        notifyListeners();
+        return created;
+      }
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+    }
+    return null;
+  }
+
+  Future<bool> updateCustomer(String customerId, Map<String, dynamic> payload) async {
+    _errorMessage = null;
+    try {
+      final res = await ApiClient.patch('/leads/customers/$customerId/', payload);
+      if (res is Map<String, dynamic>) {
+        final updated = CustomerModel.fromJson(res);
+        final idx = _customers.indexWhere((c) => c.id == customerId);
+        if (idx >= 0) {
+          _customers[idx] = updated;
+        }
+        if (_selectedCustomer?.id == customerId) {
+          await fetchCustomerDetail(customerId);
+        } else {
+          notifyListeners();
+        }
+        return true;
+      }
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+    }
+    return false;
   }
 }

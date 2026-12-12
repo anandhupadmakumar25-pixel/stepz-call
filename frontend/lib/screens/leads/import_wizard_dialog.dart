@@ -453,7 +453,7 @@ class _ImportWizardDialogState extends State<ImportWizardDialog> {
                   final c1 = RegionDetector.sampleCity(iso);
                   final s1 = RegionDetector.sampleState(iso);
                   final c2 = RegionDetector.sampleSecondaryCity(iso);
-                  final sampleCsv = 'Name,Phone,Email,City,State\nJohn Doe,$cc$p1,john@example.com,$c1,$s1\nSara Ali,$cc$p1,sara@example.com,$c2,$s1';
+                  final sampleCsv = 'Name,Phone,Contact Number 2,Business Name,Email,City,State\nJohn Doe,$cc$p1,,Acme Solutions,john@example.com,$c1,$s1\nSara Ali,$cc$p1,$cc$p1,Beta Traders,sara@example.com,$c2,$s1';
                   Clipboard.setData(ClipboardData(text: sampleCsv));
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('Sample CSV template copied to clipboard! Paste it into Excel or Notepad.'), backgroundColor: AppColors.success),
@@ -484,6 +484,8 @@ class _ImportWizardDialogState extends State<ImportWizardDialog> {
             children: [
               _buildColumnBadge('Name *', 'Title / Lead Name', isRequired: true),
               _buildColumnBadge('Phone *', 'Mobile / Contact No.', isRequired: true),
+              _buildColumnBadge('Contact Number 2', 'Alternate Phone (Optional)', isRequired: false),
+              _buildColumnBadge('Business Name', 'Company / Shop Name (Optional)', isRequired: false),
               _buildColumnBadge('Email', 'Email Address (Optional)', isRequired: false),
               _buildColumnBadge('City', 'City / Location (Optional)', isRequired: false),
               _buildColumnBadge('State', 'State / Province (Optional)', isRequired: false),
@@ -512,6 +514,8 @@ class _ImportWizardDialogState extends State<ImportWizardDialog> {
                   columns: [
                     DataColumn(label: Text('Name *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w800, color: const Color(0xFF14532D)))),
                     DataColumn(label: Text('Phone *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w800, color: const Color(0xFF14532D)))),
+                    DataColumn(label: Text('Contact Number 2', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF14532D)))),
+                    DataColumn(label: Text('Business Name', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF14532D)))),
                     DataColumn(label: Text('Email', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF14532D)))),
                     DataColumn(label: Text('City', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF14532D)))),
                     DataColumn(label: Text('State', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF14532D)))),
@@ -520,6 +524,8 @@ class _ImportWizardDialogState extends State<ImportWizardDialog> {
                     DataRow(cells: [
                       DataCell(Text('John Doe', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600))),
                       DataCell(Text('${context.read<AuthProvider>().currentUser?.companyCountryCode ?? '+91'} ${RegionDetector.samplePhone(context.read<AuthProvider>().currentUser?.companyCountryIso)}', style: GoogleFonts.robotoMono(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)))),
+                      DataCell(Text('—', style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),
+                      DataCell(Text('Acme Solutions', style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),
                       DataCell(Text('john@example.com', style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),
                       DataCell(Text(RegionDetector.sampleCity(context.read<AuthProvider>().currentUser?.companyCountryIso), style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),
                       DataCell(Text(RegionDetector.sampleState(context.read<AuthProvider>().currentUser?.companyCountryIso), style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),
@@ -527,6 +533,8 @@ class _ImportWizardDialogState extends State<ImportWizardDialog> {
                     DataRow(cells: [
                       DataCell(Text('Sara Ali', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600))),
                       DataCell(Text(RegionDetector.samplePhone(context.read<AuthProvider>().currentUser?.companyCountryIso), style: GoogleFonts.robotoMono(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)))),
+                      DataCell(Text(RegionDetector.samplePhone(context.read<AuthProvider>().currentUser?.companyCountryIso), style: GoogleFonts.robotoMono(fontSize: 11, color: const Color(0xFF64748B)))),
+                      DataCell(Text('Beta Traders', style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),
                       DataCell(Text('sara@example.com', style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),
                       DataCell(Text(RegionDetector.sampleSecondaryCity(context.read<AuthProvider>().currentUser?.companyCountryIso), style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),
                       DataCell(Text(RegionDetector.sampleState(context.read<AuthProvider>().currentUser?.companyCountryIso), style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)))),

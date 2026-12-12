@@ -1,4 +1,5 @@
 import datetime
+from decimal import Decimal
 from django.utils import timezone
 from django.db import transaction
 from django.db.models import Sum, Count, Q
@@ -68,6 +69,22 @@ def _redact_cost_fields(payload, user):
     if isinstance(payload, dict):
         return _clean_doc(dict(payload))
     return payload
+
+
+def _extract_cost_and_margin(items, grand_total):
+    if not isinstance(items, list):
+        return None, None
+    cst_sum = 0.0
+    for it in items:
+        if isinstance(it, dict):
+            raw_cst = it.get('cst') if it.get('cst') is not None else it.get('cost_price')
+            raw_qty = it.get('qty') if it.get('qty') is not None else it.get('quantity')
+            cst = float(raw_cst if raw_cst is not None else 0.0)
+            qty = float(raw_qty if raw_qty is not None else 1.0)
+            cst_sum += cst * qty
+    gt = float(grand_total or 0.0)
+    return round(cst_sum, 2), round(gt - cst_sum, 2)
+
 
 def generate_quotation_number(company):
     year = datetime.date.today().year
@@ -227,17 +244,10 @@ class QuotationListCreateView(views.APIView):
         _attach_template_snapshot(data, company, 'QUOTATION')
 
         items = data.get('items', [])
-        if isinstance(items, list):
-            cst_sum = 0.0
-            for it in items:
-                if isinstance(it, dict):
-                    cst = float(it.get('cst') or it.get('cost_price') or 0.0)
-                    qty = float(it.get('qty') or it.get('quantity') or 1.0)
-                    cst_sum += cst * qty
-            if cst_sum > 0:
-                data['total_cost'] = round(cst_sum, 2)
-                gt = float(data.get('grand_total') or 0.0)
-                data['gross_margin'] = round(gt - cst_sum, 2)
+        total_cost, gross_margin = _extract_cost_and_margin(items, data.get('grand_total'))
+        if total_cost is not None and total_cost > 0:
+            data['total_cost'] = total_cost
+            data['gross_margin'] = gross_margin
 
         serializer = QuotationSerializer(data=data)
         if serializer.is_valid():
@@ -245,6 +255,11 @@ class QuotationListCreateView(views.APIView):
                 company=company,
                 created_by=request.user
             )
+            if quotation.lead and not quotation.customer_id:
+                cust = getattr(quotation.lead, 'customer_profile', None)
+                if cust:
+                    quotation.customer = cust
+                    quotation.save(update_fields=['customer'])
 
             prof = getattr(request.user, 'employee_profile', None)
             if request.user.role != 'COMPANY_ADMIN' and prof and getattr(prof, 'require_quotation_approval', False):
@@ -323,6 +338,13 @@ class QuotationDetailView(views.APIView):
         data = request.data.copy()
         if data.get('template') and not data.get('template_snapshot'):
             _attach_template_snapshot(data, quote.company, 'QUOTATION')
+        if 'items' in data or 'grand_total' in data:
+            new_items = data.get('items', quote.items)
+            new_gt = data.get('grand_total', quote.grand_total)
+            t_cost, g_margin = _extract_cost_and_margin(new_items, new_gt)
+            if t_cost is not None:
+                data['total_cost'] = t_cost
+                data['gross_margin'] = g_margin
         serializer = QuotationSerializer(quote, data=data, partial=True)
         if serializer.is_valid():
             updated_quote = serializer.save()
@@ -361,81 +383,111 @@ class QuotationConvertToInvoiceView(views.APIView):
     def post(self, request, pk):
         user = request.user
         company = user.company
-        quote = Quotation.objects.filter(id=pk).first()
-        if not quote:
-            return Response({"error": "Quotation not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        if not user.is_super_admin and (not company or quote.company_id != company.id):
-            return Response({"error": "Unauthorized access."}, status=status.HTTP_403_FORBIDDEN)
+        with transaction.atomic():
+            quote = Quotation.objects.select_for_update().filter(id=pk).first()
+            if not quote:
+                return Response({"error": "Quotation not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        if user.role == 'EMPLOYEE' and quote.created_by_id != user.id and (not quote.lead or quote.lead.assigned_to_id != user.id):
-            return Response({"error": "Unauthorized. You can only convert your own quotations."}, status=status.HTTP_403_FORBIDDEN)
+            if not user.is_super_admin and (not company or quote.company_id != company.id):
+                return Response({"error": "Unauthorized access."}, status=status.HTTP_403_FORBIDDEN)
 
-        if quote.status in ('PENDING_APPROVAL', 'REJECTED'):
-            return Response(
-                {"error": "Quotation must be approved before converting to an invoice."},
-                status=status.HTTP_403_FORBIDDEN,
+            if user.role == 'EMPLOYEE' and quote.created_by_id != user.id and (not quote.lead or quote.lead.assigned_to_id != user.id):
+                return Response({"error": "Unauthorized. You can only convert your own quotations."}, status=status.HTTP_403_FORBIDDEN)
+
+            if quote.status in ('PENDING_APPROVAL', 'REJECTED', 'EXPIRED'):
+                return Response(
+                    {"error": f"Cannot convert a quotation with status '{quote.status}'."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            existing_invoice = Invoice.objects.filter(quotation=quote).first()
+            if quote.status == 'CONVERTED' or existing_invoice:
+                return Response(
+                    {
+                        "error": "Quotation has already been converted to an invoice.",
+                        "invoice_id": str(existing_invoice.id) if existing_invoice else None,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            target_company = quote.company or company
+            items = request.data.get('items', quote.items)
+            custom_columns = request.data.get('custom_columns', quote.custom_columns or [])
+            subtotal = request.data.get('subtotal', quote.subtotal)
+            tax_amount = request.data.get('tax_amount', quote.tax_amount)
+            discount_amount = request.data.get('discount_amount', quote.discount_amount)
+            grand_total = request.data.get('grand_total', quote.grand_total)
+            due_date = request.data.get('due_date') or (datetime.date.today() + datetime.timedelta(days=15))
+            notes = request.data.get('notes', quote.notes)
+
+            t_cost, g_margin = _extract_cost_and_margin(items, grand_total)
+            inv_total_cost = t_cost if t_cost is not None else quote.total_cost
+            inv_gross_margin = g_margin if g_margin is not None else quote.gross_margin
+
+            invoice_num = generate_invoice_number(target_company)
+            tpl_id = request.data.get('template')
+            default_inv_tpl = None
+            if tpl_id:
+                default_inv_tpl = DocumentTemplate.objects.filter(
+                    id=tpl_id, company=target_company, is_active=True
+                ).first()
+            if not default_inv_tpl and quote.branch:
+                default_inv_tpl = DocumentTemplate.objects.filter(
+                    company=target_company, branch=quote.branch, doc_type='INVOICE', is_default=True, is_active=True
+                ).first()
+            if not default_inv_tpl:
+                default_inv_tpl = DocumentTemplate.objects.filter(
+                    company=target_company, doc_type='INVOICE', is_default=True, is_active=True
+                ).first()
+
+            invoice = Invoice.objects.create(
+                company=target_company,
+                quotation=quote,
+                lead=quote.lead,
+                customer=quote.customer,
+                branch=quote.branch,
+                invoice_number=invoice_num,
+                customer_name=quote.customer_name,
+                customer_phone=quote.customer_phone,
+                customer_email=quote.customer_email,
+                customer_address=quote.customer_address,
+                client_code=quote.client_code,
+                sales_rep_name=quote.sales_rep_name,
+                incoterms=quote.incoterms,
+                location=quote.location,
+                contact_person=quote.contact_person,
+                cr_number=quote.cr_number,
+                currency=quote.currency,
+                created_by=request.user,
+                due_date=due_date,
+                items=items,
+                custom_columns=custom_columns,
+                subtotal=subtotal,
+                tax_amount=tax_amount,
+                discount_amount=discount_amount,
+                grand_total=grand_total,
+                total_cost=inv_total_cost,
+                gross_margin=inv_gross_margin,
+                hide_cost_in_pdf=quote.hide_cost_in_pdf,
+                payment_status='PENDING',
+                notes=notes,
+                terms_and_conditions=quote.terms_and_conditions,
+                template=default_inv_tpl,
+                template_snapshot=default_inv_tpl.layout_json if default_inv_tpl else {},
             )
-
-        existing_invoice = Invoice.objects.filter(quotation=quote).first()
-        if quote.status == 'CONVERTED' or existing_invoice:
-            return Response(
-                {
-                    "error": "Quotation has already been converted to an invoice.",
-                    "invoice_id": str(existing_invoice.id) if existing_invoice else None,
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        items = request.data.get('items', quote.items)
-        custom_columns = request.data.get('custom_columns', quote.custom_columns or [])
-        subtotal = request.data.get('subtotal', quote.subtotal)
-        tax_amount = request.data.get('tax_amount', quote.tax_amount)
-        discount_amount = request.data.get('discount_amount', quote.discount_amount)
-        grand_total = request.data.get('grand_total', quote.grand_total)
-        due_date = request.data.get('due_date') or (datetime.date.today() + datetime.timedelta(days=15))
-        notes = request.data.get('notes', quote.notes)
-
-        invoice_num = generate_invoice_number(company)
-        default_inv_tpl = DocumentTemplate.objects.filter(
-            company=company, doc_type='INVOICE', is_default=True, is_active=True
-        ).first()
-        invoice = Invoice.objects.create(
-            company=company,
-            quotation=quote,
-            lead=quote.lead,
-            branch=quote.branch,
-            invoice_number=invoice_num,
-            customer_name=quote.customer_name,
-            customer_phone=quote.customer_phone,
-            customer_email=quote.customer_email,
-            customer_address=quote.customer_address,
-            client_code=quote.client_code,
-            sales_rep_name=quote.sales_rep_name,
-            incoterms=quote.incoterms,
-            location=quote.location,
-            contact_person=quote.contact_person,
-            cr_number=quote.cr_number,
-            currency=quote.currency,
-            created_by=request.user,
-            due_date=due_date,
-            items=items,
-            custom_columns=custom_columns,
-            subtotal=subtotal,
-            tax_amount=tax_amount,
-            discount_amount=discount_amount,
-            grand_total=grand_total,
-            total_cost=quote.total_cost,
-            gross_margin=quote.gross_margin,
-            hide_cost_in_pdf=quote.hide_cost_in_pdf,
-            payment_status='PENDING',
-            notes=notes,
-            terms_and_conditions=quote.terms_and_conditions,
-            template=default_inv_tpl,
-            template_snapshot=default_inv_tpl.layout_json if default_inv_tpl else {},
-        )
-        quote.status = 'CONVERTED'
-        quote.save(update_fields=['status'])
+            quote.status = 'CONVERTED'
+            quote.save(update_fields=['status'])
+            if quote.lead:
+                from apps.leads.customer_service import convert_lead_to_customer
+                cust = convert_lead_to_customer(quote.lead, converted_by=request.user)
+                if cust:
+                    if not quote.customer_id:
+                        quote.customer = cust
+                        quote.save(update_fields=['customer'])
+                    if not invoice.customer_id:
+                        invoice.customer = cust
+                        invoice.save(update_fields=['customer'])
 
         return Response(InvoiceSerializer(invoice).data, status=status.HTTP_201_CREATED)
 
@@ -564,7 +616,7 @@ class InvoiceListCreateView(views.APIView):
             data['invoice_number'] = generate_invoice_number(company)
         curr = data.get('currency') or getattr(company, 'currency', 'INR') or 'INR'
         data['currency'] = curr
-        _attach_template_snapshot(data, company, 'INVOICE')
+        _attach_template_snapshot(data, company, 'RECEIPT')
 
         gt = float(data.get('grand_total') or 0.0)
         if not data.get('amount_in_words_en') and gt:
@@ -573,16 +625,10 @@ class InvoiceListCreateView(views.APIView):
             data['amount_in_words_ar'] = amount_to_words_ar(gt, curr)
 
         items = data.get('items', [])
-        if isinstance(items, list):
-            cst_sum = 0.0
-            for it in items:
-                if isinstance(it, dict):
-                    cst = float(it.get('cst') or it.get('cost_price') or 0.0)
-                    qty = float(it.get('qty') or it.get('quantity') or 1.0)
-                    cst_sum += cst * qty
-            if cst_sum > 0:
-                data['total_cost'] = round(cst_sum, 2)
-                data['gross_margin'] = round(gt - cst_sum, 2)
+        total_cost, gross_margin = _extract_cost_and_margin(items, gt)
+        if total_cost is not None and total_cost > 0:
+            data['total_cost'] = total_cost
+            data['gross_margin'] = gross_margin
 
         serializer = InvoiceSerializer(data=data)
         if serializer.is_valid():
@@ -590,6 +636,12 @@ class InvoiceListCreateView(views.APIView):
                 company=company,
                 created_by=request.user
             )
+            if inv.lead:
+                from apps.leads.customer_service import convert_lead_to_customer
+                cust = convert_lead_to_customer(inv.lead, converted_by=request.user)
+                if cust and not inv.customer_id:
+                    inv.customer = cust
+                    inv.save(update_fields=['customer'])
 
             # Auto-save line items to the company's product catalog
             items = data.get('items', [])
@@ -662,6 +714,21 @@ class InvoiceDetailView(views.APIView):
         data = request.data.copy()
         if data.get('template') and not data.get('template_snapshot'):
             _attach_template_snapshot(data, inv.company, 'INVOICE')
+        if 'items' in data or 'grand_total' in data:
+            new_items = data.get('items', inv.items)
+            new_gt = data.get('grand_total', inv.grand_total)
+            t_cost, g_margin = _extract_cost_and_margin(new_items, new_gt)
+            if t_cost is not None:
+                data['total_cost'] = t_cost
+                data['gross_margin'] = g_margin
+        if 'grand_total' in data or 'currency' in data:
+            new_gt_val = float(data.get('grand_total') or inv.grand_total or 0.0)
+            new_curr = data.get('currency') or inv.currency or 'INR'
+            if new_gt_val > 0:
+                if not data.get('amount_in_words_en'):
+                    data['amount_in_words_en'] = amount_to_words_en(new_gt_val, new_curr)
+                if not data.get('amount_in_words_ar'):
+                    data['amount_in_words_ar'] = amount_to_words_ar(new_gt_val, new_curr)
         serializer = InvoiceSerializer(inv, data=data, partial=True)
         if serializer.is_valid():
             serializer.save()
@@ -693,54 +760,57 @@ class InvoiceRecordPaymentView(views.APIView):
 
     def post(self, request, pk):
         user = request.user
-        inv = Invoice.objects.filter(id=pk).first()
-        if not inv:
-            return Response({"error": "Invoice not found."}, status=status.HTTP_404_NOT_FOUND)
-
-        company = inv.company or user.company
-        if not company:
-            from apps.companies.models import Company
-            company = Company.objects.first()
-
-        if not user.is_super_admin and inv.company_id and user.company_id and inv.company_id != user.company_id:
-            return Response({"error": "Unauthorized access."}, status=status.HTTP_403_FORBIDDEN)
-
-        if user.role == 'EMPLOYEE' and inv.created_by_id != user.id and (not inv.lead or inv.lead.assigned_to_id != user.id):
-            return Response({"error": "Unauthorized. You can only record payments for your invoices."}, status=status.HTTP_403_FORBIDDEN)
-
         serializer = RecordPaymentSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-        amount = float(serializer.validated_data['amount'])
-        mode = serializer.validated_data['payment_mode']
-        ref = serializer.validated_data.get('payment_reference', '')
-        p_notes = serializer.validated_data.get('notes', '')
+        with transaction.atomic():
+            inv = Invoice.objects.select_for_update().filter(id=pk).first()
+            if not inv:
+                return Response({"error": "Invoice not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        prev_paid = float(inv.amount_paid)
-        remaining_balance = max(0.0, float(inv.grand_total) - prev_paid)
-        if amount <= 0:
-            return Response({"error": "Payment amount must be greater than 0."}, status=status.HTTP_400_BAD_REQUEST)
-        if amount > remaining_balance + 0.01:
-            return Response(
-                {"error": f"Payment amount ({amount:.2f}) exceeds remaining balance ({remaining_balance:.2f})."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            company = inv.company or user.company
+            if not company:
+                from apps.companies.models import Company
+                company = Company.objects.first()
 
-        new_paid = prev_paid + amount
-        inv.amount_paid = new_paid
-        inv.payment_mode = mode
-        if ref:
-            inv.payment_reference = ref
-        if p_notes:
-            inv.payment_notes = f"{inv.payment_notes}\n[{datetime.date.today()}]: {p_notes}".strip()
+            if not user.is_super_admin and inv.company_id and user.company_id and inv.company_id != user.company_id:
+                return Response({"error": "Unauthorized access."}, status=status.HTTP_403_FORBIDDEN)
 
-        if new_paid >= float(inv.grand_total):
-            inv.payment_status = 'PAID'
-        elif new_paid > 0:
-            inv.payment_status = 'PARTIAL'
+            if user.role == 'EMPLOYEE' and inv.created_by_id != user.id and (not inv.lead or inv.lead.assigned_to_id != user.id):
+                return Response({"error": "Unauthorized. You can only record payments for your invoices."}, status=status.HTTP_403_FORBIDDEN)
 
-        rem_balance = max(0.0, float(inv.grand_total) - new_paid)
+            amount = Decimal(str(serializer.validated_data['amount']))
+            mode = serializer.validated_data['payment_mode']
+            ref = (serializer.validated_data.get('payment_reference') or '').strip()
+            p_notes = (serializer.validated_data.get('notes') or '').strip()
+
+            prev_paid = Decimal(str(inv.amount_paid or 0))
+            grand_total_dec = Decimal(str(inv.grand_total or 0))
+            remaining_balance = max(Decimal('0.00'), grand_total_dec - prev_paid)
+            if amount <= 0:
+                return Response({"error": "Payment amount must be greater than 0."}, status=status.HTTP_400_BAD_REQUEST)
+            if amount > remaining_balance + Decimal('0.01'):
+                return Response(
+                    {"error": f"Payment amount ({amount:.2f}) exceeds remaining balance ({remaining_balance:.2f})."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            new_paid = prev_paid + amount
+            inv.amount_paid = new_paid
+            inv.payment_mode = mode
+            if ref:
+                inv.payment_reference = ref
+            if p_notes:
+                inv.payment_notes = f"{inv.payment_notes or ''}\n[{datetime.date.today()}]: {p_notes}".strip()
+
+            if new_paid + Decimal('0.01') >= grand_total_dec:
+                inv.payment_status = 'PAID'
+            elif new_paid > 0:
+                inv.payment_status = 'PARTIAL'
+
+            inv.save()
+            rem_balance_dec = max(Decimal('0.00'), grand_total_dec - new_paid)
 
         receipt_data = None
         if serializer.validated_data.get('generate_receipt', True):
@@ -770,43 +840,51 @@ class InvoiceRecordPaymentView(views.APIView):
                     company=company, doc_type='RECEIPT', is_default=True, is_active=True
                 ).first()
             rv_snap = serializer.validated_data.get('template_snapshot') or (rv_tpl.layout_json if rv_tpl else {})
+            try:
+                words_en = amount_to_words_en(amount, inv.currency)
+            except Exception:
+                words_en = ''
+            try:
+                words_ar = amount_to_words_ar(amount, inv.currency)
+            except Exception:
+                words_ar = ''
             rv = ReceiptVoucher.objects.create(
                 company=company,
                 created_by=user,
                 invoice=inv,
+                branch=inv.branch,
                 template=rv_tpl,
                 template_snapshot=rv_snap,
                 quotation=inv.quotation,
                 voucher_number=v_num,
-                customer_name=inv.customer_name,
-                customer_phone=inv.customer_phone,
-                customer_email=inv.customer_email,
+                customer_name=inv.customer_name or '',
+                customer_phone=inv.customer_phone or '',
+                customer_email=inv.customer_email or '',
                 amount=amount,
-                currency=inv.currency,
-                total_invoice_amount=inv.grand_total,
+                currency=inv.currency or 'INR',
+                total_invoice_amount=inv.grand_total or Decimal('0.00'),
                 previously_paid=prev_paid,
-                balance_due=rem_balance,
-                amount_in_words_en=amount_to_words_en(amount, inv.currency),
-                amount_in_words_ar=amount_to_words_ar(amount, inv.currency),
+                balance_due=rem_balance_dec,
+                amount_in_words_en=words_en,
+                amount_in_words_ar=words_ar,
                 payment_method=p_choice,
-                cheque_number=serializer.validated_data.get('cheque_number', ''),
-                bank_name=serializer.validated_data.get('bank_name', ''),
+                cheque_number=serializer.validated_data.get('cheque_number') or '',
+                bank_name=serializer.validated_data.get('bank_name') or '',
                 cheque_date=serializer.validated_data.get('cheque_date', None),
                 payment_reference=ref,
                 being=being_text,
-                receiver_name=serializer.validated_data.get('receiver_name', '') or getattr(user, 'full_name', '') or getattr(user, 'username', '') or getattr(user, 'email', ''),
-                accountant_name=serializer.validated_data.get('accountant_name', ''),
-                has_watermark_stamp=serializer.validated_data.get('has_watermark_stamp', True),
-                include_pod_slip=serializer.validated_data.get('include_pod_slip', False),
-                pod_driver_name=serializer.validated_data.get('pod_driver_name', ''),
-                pod_receiver_name=serializer.validated_data.get('pod_receiver_name', ''),
-                pod_receiver_phone=serializer.validated_data.get('pod_receiver_phone', ''),
-                pod_commodity=serializer.validated_data.get('pod_commodity', ''),
+                receiver_name=(serializer.validated_data.get('receiver_name') or '') or getattr(user, 'full_name', '') or getattr(user, 'username', '') or getattr(user, 'email', ''),
+                accountant_name=serializer.validated_data.get('accountant_name') or '',
+                has_watermark_stamp=bool(serializer.validated_data.get('has_watermark_stamp', True)),
+                include_pod_slip=bool(serializer.validated_data.get('include_pod_slip', False)),
+                pod_driver_name=serializer.validated_data.get('pod_driver_name') or '',
+                pod_receiver_name=serializer.validated_data.get('pod_receiver_name') or '',
+                pod_receiver_phone=serializer.validated_data.get('pod_receiver_phone') or '',
+                pod_commodity=serializer.validated_data.get('pod_commodity') or '',
                 notes=p_notes,
             )
             receipt_data = ReceiptVoucherSerializer(rv).data
 
-        inv.save()
         resp_data = InvoiceSerializer(inv).data
         if receipt_data:
             resp_data['receipt_voucher'] = receipt_data
@@ -866,7 +944,7 @@ class ReceiptVoucherListCreateView(views.APIView):
 
         curr = data.get('currency') or getattr(company, 'currency', 'INR') or 'INR'
         data['currency'] = curr
-        _attach_template_snapshot(data, company, 'INVOICE')
+        _attach_template_snapshot(data, company, 'RECEIPT')
         amt = data.get('amount', 0.00)
         if not data.get('amount_in_words_en') and amt:
             data['amount_in_words_en'] = amount_to_words_en(amt, curr)
@@ -968,6 +1046,15 @@ class BillingOverviewKPIView(views.APIView):
         else:
             q_qs = Quotation.objects.filter(company=company)
             inv_qs = Invoice.objects.filter(company=company)
+
+        date_from = request.query_params.get('date_from')
+        date_to = request.query_params.get('date_to')
+        if date_from:
+            q_qs = q_qs.filter(date__gte=date_from)
+            inv_qs = inv_qs.filter(date__gte=date_from)
+        if date_to:
+            q_qs = q_qs.filter(date__lte=date_to)
+            inv_qs = inv_qs.filter(date__lte=date_to)
 
         _, _, target_currency, target_symbol = resolve_request_country(request, company=company)
         rates = get_fx_rates()

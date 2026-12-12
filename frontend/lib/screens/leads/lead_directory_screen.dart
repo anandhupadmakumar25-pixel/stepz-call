@@ -21,7 +21,9 @@ import 'lead_detail_screen.dart';
 import 'manage_branches_categories_dialog.dart';
 
 class LeadDirectoryScreen extends StatefulWidget {
-  const LeadDirectoryScreen({super.key});
+  final String? initialStatusFilter;
+
+  const LeadDirectoryScreen({super.key, this.initialStatusFilter});
 
   @override
   State<LeadDirectoryScreen> createState() => _LeadDirectoryScreenState();
@@ -43,7 +45,7 @@ class _LeadDirectoryScreenState extends State<LeadDirectoryScreen> {
     'CALLBACK_REQUESTED',
     'BUSY',
     'NO_ANSWER',
-    'QUALIFIED',
+    'INTERESTED',
     'COMPLETED',
     'NOT_INTERESTED',
     'BLOCKED',
@@ -52,10 +54,23 @@ class _LeadDirectoryScreenState extends State<LeadDirectoryScreen> {
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    final todayStr =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    _dateFrom = todayStr;
+    _dateTo = todayStr;
+    if (widget.initialStatusFilter != null &&
+        _statusOptions.contains(widget.initialStatusFilter)) {
+      _selectedStatus = widget.initialStatusFilter!;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final p = context.read<LeadProvider>();
       p.fetchBranches();
-      p.fetchLeads();
+      p.fetchLeads(
+        status: _selectedStatus == 'ALL' ? null : _selectedStatus,
+        dateFrom: _dateFrom,
+        dateTo: _dateTo,
+      );
     });
   }
 
@@ -77,6 +92,8 @@ class _LeadDirectoryScreenState extends State<LeadDirectoryScreen> {
 
   Color _getStatusColor(String status) {
     switch (status.toUpperCase()) {
+      case 'INTERESTED':
+        return const Color(0xFF10B981);
       case 'QUALIFIED':
       case 'COMPLETED':
         return AppColors.neonCyan;
@@ -276,6 +293,8 @@ class _LeadDirectoryScreenState extends State<LeadDirectoryScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   DateRangeFilterBar(
+                    initialPreset: DatePreset.today,
+                    allTimeLast: true,
                     onChanged: (from, to) {
                       _dateFrom = from;
                       _dateTo = to;
@@ -341,7 +360,15 @@ class _LeadDirectoryScreenState extends State<LeadDirectoryScreen> {
                       final statusDrop = _buildDropdownFilter(
                         width: double.infinity,
                         value: _selectedStatus,
-                        items: _statusOptions.map((s) => DropdownMenuItem(value: s, child: Text(s.replaceAll('_', ' '), overflow: TextOverflow.ellipsis))).toList(),
+                        items: _statusOptions
+                            .map((s) => DropdownMenuItem(
+                                value: s,
+                                child: Text(
+                                    s == 'COMPLETED'
+                                        ? 'Converted / Won'
+                                        : s.replaceAll('_', ' '),
+                                    overflow: TextOverflow.ellipsis)))
+                            .toList(),
                         onChanged: (val) {
                           if (val == null) return;
                           setState(() => _selectedStatus = val);

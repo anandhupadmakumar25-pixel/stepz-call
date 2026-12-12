@@ -742,6 +742,36 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 14),
+
+          // Professional Get Mobile App CTA
+          OutlinedButton.icon(
+            onPressed: () => Navigator.pushNamed(context, AppRoutes.downloadApp),
+            icon: const Icon(Icons.android_rounded, size: 18, color: Color(0xFF2563EB)),
+            label: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Get Total Desk Android App',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF0F172A),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const Icon(Icons.download_rounded, size: 16, color: Color(0xFF2563EB)),
+              ],
+            ),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(double.infinity, 44),
+              side: const BorderSide(color: Color(0xFFCBD5E1)),
+              backgroundColor: const Color(0xFFF8FAFC),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
         ],
       ),
     ),

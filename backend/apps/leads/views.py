@@ -6,7 +6,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from apps.leads.models import Lead, Branch, LeadCategory, CallingTask, ImportBatch, PermanentPhoneNumberRegistry
+from apps.leads.models import Lead, Branch, LeadCategory, CallingTask, ImportBatch, PermanentPhoneNumberRegistry, Customer
 from apps.leads.serializers import (
     LeadSerializer,
     LeadDetailSerializer,
@@ -15,8 +15,10 @@ from apps.leads.serializers import (
     CallingTaskSerializer,
     ImportBatchSerializer,
     PermanentPhoneNumberRegistrySerializer,
-    BulkAssignSerializer
+    BulkAssignSerializer,
+    CustomerSerializer,
 )
+from apps.leads.customer_service import convert_lead_to_customer
 from apps.leads.services.import_service import LeadImportService
 from apps.leads.services.assignment_service import LeadAssignmentService
 from apps.core.permissions import IsCompanyAdmin, IsEmployee
@@ -178,10 +180,12 @@ class LeadListCreateView(views.APIView):
         if date_to:
             leads = leads.filter(created_at__date__lte=date_to)
 
-        # Filters
+        # Filters (Won / Converted leads move to Customers, so hide COMPLETED from default ALL list)
         status_param = request.query_params.get('status')
         if status_param and status_param != 'ALL':
             leads = leads.filter(status=status_param)
+        else:
+            leads = leads.exclude(status='COMPLETED')
 
         branch_param = request.query_params.get('branch')
         if branch_param and branch_param != 'ALL':
@@ -205,6 +209,8 @@ class LeadListCreateView(views.APIView):
                 Q(last_name__icontains=search) |
                 Q(raw_phone__icontains=search) |
                 Q(normalized_phone__icontains=search) |
+                Q(secondary_phone__icontains=search) |
+                Q(business_name__icontains=search) |
                 Q(email__icontains=search) |
                 Q(city__icontains=search)
             )
@@ -222,8 +228,8 @@ class LeadListCreateView(views.APIView):
         if not (user.is_company_admin or user.has_permission('leads.create')):
             return Response({"error": "Permission denied: requires 'leads.create' permission."}, status=status.HTTP_403_FORBIDDEN)
 
-        raw_phone = request.data.get('raw_phone', '').strip()
-        first_name = request.data.get('first_name', '').strip()
+        raw_phone = str(request.data.get('raw_phone') or '').strip()
+        first_name = str(request.data.get('first_name') or '').strip()
 
         if not raw_phone:
             return Response({"error": "Phone number is required."}, status=status.HTTP_400_BAD_REQUEST)
@@ -251,12 +257,18 @@ class LeadListCreateView(views.APIView):
         category_id = request.data.get('category') or request.data.get('category_id')
 
         branch = None
-        if branch_id:
-            branch = Branch.objects.filter(id=branch_id, company=company).first()
+        if branch_id and str(branch_id).upper() != 'ALL':
+            try:
+                branch = Branch.objects.filter(id=branch_id, company=company).first()
+            except Exception:
+                branch = None
 
         category = None
-        if category_id:
-            category = LeadCategory.objects.filter(id=category_id, company=company).first()
+        if category_id and str(category_id).upper() != 'ALL':
+            try:
+                category = LeadCategory.objects.filter(id=category_id, company=company).first()
+            except Exception:
+                category = None
 
         assigned_to = None
         lead_status = 'UNASSIGNED'
@@ -267,22 +279,28 @@ class LeadListCreateView(views.APIView):
             lead_status = 'ASSIGNED'
             assigned_at = timezone.now()
 
+        custom_fields = request.data.get('custom_fields')
+        if not isinstance(custom_fields, dict):
+            custom_fields = {}
+
         lead = Lead.objects.create(
             company=company,
             branch=branch,
             category=category,
             first_name=first_name,
-            last_name=request.data.get('last_name', '').strip(),
+            last_name=str(request.data.get('last_name') or '').strip(),
             raw_phone=raw_phone,
             normalized_phone=normalized_phone,
-            email=request.data.get('email', '').strip(),
-            city=request.data.get('city', '').strip(),
-            state=request.data.get('state', '').strip(),
-            source=request.data.get('source', 'MANUAL'),
+            secondary_phone=str(request.data.get('secondary_phone') or '').strip(),
+            business_name=str(request.data.get('business_name') or '').strip(),
+            email=str(request.data.get('email') or '').strip(),
+            city=str(request.data.get('city') or '').strip(),
+            state=str(request.data.get('state') or '').strip(),
+            source=str(request.data.get('source') or 'MANUAL').strip() or 'MANUAL',
             status=lead_status,
             assigned_to=assigned_to,
             assigned_at=assigned_at,
-            custom_fields=request.data.get('custom_fields', {})
+            custom_fields=custom_fields
         )
 
         return Response(LeadSerializer(lead).data, status=status.HTTP_201_CREATED)
@@ -329,6 +347,8 @@ class LeadDetailView(views.APIView):
         serializer = LeadSerializer(lead, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        if lead.status == 'COMPLETED':
+            convert_lead_to_customer(lead, converted_by=request.user)
         return Response(serializer.data)
 
     def delete(self, request, pk):
@@ -806,3 +826,198 @@ class CallingTaskDetailView(views.APIView):
         task.status = 'CANCELLED'
         task.save(update_fields=['status'])
         return Response({"message": "Task cancelled successfully."})
+
+
+class CustomerListCreateView(views.APIView):
+    permission_classes = [IsEmployee]
+
+    def get(self, request):
+        user = request.user
+        company = user.company
+        if not company:
+            return Response([])
+
+        if user.has_permission('leads.view_all') or user.is_company_admin:
+            qs = Customer.objects.filter(company=company)
+        else:
+            qs = Customer.objects.filter(company=company).filter(
+                Q(account_manager=user) | Q(source_lead__assigned_to=user)
+            )
+
+        branch_param = request.query_params.get('branch')
+        if branch_param and branch_param != 'ALL':
+            qs = qs.filter(branch_id=branch_param)
+
+        date_from = request.query_params.get('date_from')
+        date_to = request.query_params.get('date_to')
+        if date_from:
+            qs = qs.filter(converted_at__date__gte=date_from)
+        if date_to:
+            qs = qs.filter(converted_at__date__lte=date_to)
+
+        search = (request.query_params.get('search') or '').strip()
+        if search:
+            qs = qs.filter(
+                Q(name__icontains=search) |
+                Q(business_name__icontains=search) |
+                Q(phone__icontains=search) |
+                Q(normalized_phone__icontains=search) |
+                Q(secondary_phone__icontains=search) |
+                Q(email__icontains=search) |
+                Q(city__icontains=search) |
+                Q(gstin_trn__icontains=search)
+            )
+
+        qs = qs.select_related('branch', 'account_manager', 'source_lead').prefetch_related('quotations', 'invoices')
+        return Response(CustomerSerializer(qs, many=True).data)
+
+    def post(self, request):
+        user = request.user
+        company = user.company
+        if not company:
+            return Response({"error": "Company context required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        name = (request.data.get('name') or '').strip()
+        phone = (request.data.get('phone') or '').strip()
+        if not name:
+            return Response({"error": "Customer name is required."}, status=status.HTTP_400_BAD_REQUEST)
+        if not phone:
+            return Response({"error": "Phone number is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        norm_phone, is_valid, err_msg = normalize_phone_number(phone, company.default_country_iso or 'IN')
+        if not is_valid:
+            norm_phone = ''.join(ch for ch in phone if ch.isdigit())
+
+        branch_id = request.data.get('branch')
+        branch = None
+        if branch_id:
+            branch = Branch.objects.filter(id=branch_id, company=company).first()
+
+        customer = Customer.objects.create(
+            company=company,
+            branch=branch,
+            account_manager=user,
+            name=name,
+            business_name=(request.data.get('business_name') or '').strip(),
+            phone=phone,
+            normalized_phone=norm_phone,
+            secondary_phone=(request.data.get('secondary_phone') or '').strip(),
+            email=(request.data.get('email') or '').strip(),
+            address=(request.data.get('address') or '').strip(),
+            city=(request.data.get('city') or '').strip(),
+            state=(request.data.get('state') or '').strip(),
+            gstin_trn=(request.data.get('gstin_trn') or '').strip(),
+            client_code=(request.data.get('client_code') or '').strip(),
+            notes=(request.data.get('notes') or '').strip(),
+        )
+        return Response(CustomerSerializer(customer).data, status=status.HTTP_201_CREATED)
+
+
+class CustomerDetailView(views.APIView):
+    permission_classes = [IsEmployee]
+
+    def _get_customer(self, request, pk):
+        user = request.user
+        company = user.company
+        if not company:
+            return None, Response({"error": "Company context required"}, status=status.HTTP_403_FORBIDDEN)
+        customer = Customer.objects.filter(id=pk, company=company).select_related(
+            'branch', 'account_manager', 'source_lead'
+        ).first()
+        if not customer:
+            return None, Response({"error": "Customer not found"}, status=status.HTTP_404_NOT_FOUND)
+        if not (user.has_permission('leads.view_all') or user.is_company_admin):
+            if customer.account_manager_id != user.id and (
+                not customer.source_lead or customer.source_lead.assigned_to_id != user.id
+            ):
+                return None, Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
+        return customer, None
+
+    def get(self, request, pk):
+        customer, err = self._get_customer(request, pk)
+        if err:
+            return err
+
+        from apps.billing.models import Quotation, Invoice, ReceiptVoucher
+        from apps.billing.serializers import QuotationSerializer, InvoiceSerializer, ReceiptVoucherSerializer
+        from apps.calls.models import CallAttempt
+        from apps.callbacks.models import Callback
+
+        q_filter = Q(customer=customer)
+        inv_filter = Q(customer=customer)
+        if customer.source_lead_id:
+            q_filter |= Q(lead_id=customer.source_lead_id)
+            inv_filter |= Q(lead_id=customer.source_lead_id)
+
+        quotations = Quotation.objects.filter(company=customer.company).filter(q_filter).order_by('-created_at')
+        invoices = Invoice.objects.filter(company=customer.company).filter(inv_filter).order_by('-created_at')
+        receipts = ReceiptVoucher.objects.filter(
+            company=customer.company,
+            invoice__in=invoices,
+        ).order_by('-created_at')
+
+        calls_data = []
+        callbacks_data = []
+        if customer.source_lead_id:
+            for cl in CallAttempt.objects.filter(company=customer.company, lead_id=customer.source_lead_id).select_related('employee').order_by('-created_at')[:50]:
+                calls_data.append({
+                    'id': str(cl.id),
+                    'outcome': cl.outcome,
+                    'duration_seconds': getattr(cl, 'duration_seconds', 0),
+                    'notes': getattr(cl, 'notes', '') or '',
+                    'employee_name': cl.employee.full_name if cl.employee else '',
+                    'created_at': cl.created_at.isoformat() if cl.created_at else '',
+                })
+            for cb in Callback.objects.filter(company=customer.company, lead_id=customer.source_lead_id).select_related('assigned_employee').order_by('-scheduled_at')[:30]:
+                cb_note = (getattr(cb, 'completion_notes', '') or getattr(cb, 'initial_notes', '') or '').strip()
+                callbacks_data.append({
+                    'id': str(cb.id),
+                    'status': cb.status,
+                    'notes': cb_note,
+                    'scheduled_at': cb.scheduled_at.isoformat() if cb.scheduled_at else '',
+                    'employee_name': cb.assigned_employee.full_name if cb.assigned_employee else '',
+                })
+
+        total_quoted = float(sum((q.grand_total or 0) for q in quotations))
+        total_invoiced = float(sum((inv.grand_total or 0) for inv in invoices))
+        total_paid = float(sum((inv.amount_paid or 0) for inv in invoices))
+        balance_due = max(0.0, total_invoiced - total_paid)
+
+        data = CustomerSerializer(customer).data
+        data['dealings'] = {
+            'summary': {
+                'quotations_count': quotations.count(),
+                'invoices_count': invoices.count(),
+                'receipts_count': receipts.count(),
+                'calls_count': len(calls_data),
+                'callbacks_count': len(callbacks_data),
+                'total_quoted': total_quoted,
+                'total_invoiced': total_invoiced,
+                'total_paid': total_paid,
+                'balance_due': balance_due,
+            },
+            'quotations': QuotationSerializer(quotations, many=True).data,
+            'invoices': InvoiceSerializer(invoices, many=True).data,
+            'receipts': ReceiptVoucherSerializer(receipts, many=True).data,
+            'calls': calls_data,
+            'callbacks': callbacks_data,
+        }
+        return Response(data)
+
+    def patch(self, request, pk):
+        customer, err = self._get_customer(request, pk)
+        if err:
+            return err
+        serializer = CustomerSerializer(customer, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def delete(self, request, pk):
+        customer, err = self._get_customer(request, pk)
+        if err:
+            return err
+        if not (request.user.is_company_admin or request.user.has_permission('leads.delete')):
+            return Response({"error": "Permission denied"}, status=status.HTTP_403_FORBIDDEN)
+        customer.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

@@ -178,6 +178,8 @@ class LeadModel {
   final String fullName;
   final String rawPhone;
   final String normalizedPhone;
+  final String secondaryPhone;
+  final String businessName;
   final String email;
   final String city;
   final String state;
@@ -209,6 +211,8 @@ class LeadModel {
     required this.fullName,
     required this.rawPhone,
     required this.normalizedPhone,
+    this.secondaryPhone = '',
+    this.businessName = '',
     required this.email,
     required this.city,
     required this.state,
@@ -239,6 +243,8 @@ class LeadModel {
       fullName: json['full_name'] ?? '${json['first_name'] ?? ''} ${json['last_name'] ?? ''}'.trim(),
       rawPhone: json['raw_phone'] ?? '',
       normalizedPhone: json['normalized_phone'] ?? '',
+      secondaryPhone: json['secondary_phone'] ?? '',
+      businessName: json['business_name'] ?? '',
       email: json['email'] ?? '',
       city: json['city'] ?? '',
       state: json['state'] ?? '',

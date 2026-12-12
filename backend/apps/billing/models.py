@@ -65,6 +65,13 @@ class Quotation(TenantModel):
         blank=True,
         related_name='quotations'
     )
+    customer = models.ForeignKey(
+        'leads.Customer',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='quotations'
+    )
     branch = models.ForeignKey(
         'leads.Branch',
         on_delete=models.SET_NULL,
@@ -153,6 +160,13 @@ class Invoice(TenantModel):
     )
     lead = models.ForeignKey(
         'leads.Lead',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='invoices'
+    )
+    customer = models.ForeignKey(
+        'leads.Customer',
         on_delete=models.SET_NULL,
         null=True,
         blank=True,

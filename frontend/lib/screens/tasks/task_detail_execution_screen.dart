@@ -324,12 +324,11 @@ class _TaskDetailExecutionScreenState extends State<TaskDetailExecutionScreen> {
     'CALLBACK_REQUESTED': 'Callback',
     'BUSY': 'Busy',
     'NO_ANSWER': 'No Answer',
-    'QUALIFIED': 'Qualified',
-    'COMPLETED': 'Completed',
+    'INTERESTED': 'Interested',
+    'COMPLETED': 'Converted / Won',
     'NOT_INTERESTED': 'Not Interested',
     'UNASSIGNED': 'Unassigned',
     'BLOCKED': 'Blocked',
-    'ARCHIVED': 'Archived',
   };
 
   List<DropdownMenuItem<String>> _buildLeadStatusDropdownItems(String currentStatus) {

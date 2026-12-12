@@ -5,11 +5,13 @@ enum DatePreset { allTime, today, yesterday, last7Days, thisMonth, lastMonth, cu
 
 class DateRangeFilterBar extends StatefulWidget {
   final DatePreset initialPreset;
+  final bool allTimeLast;
   final void Function(String? dateFrom, String? dateTo) onChanged;
 
   const DateRangeFilterBar({
     super.key,
     this.initialPreset = DatePreset.allTime,
+    this.allTimeLast = false,
     required this.onChanged,
   });
 
@@ -89,7 +91,7 @@ class _DateRangeFilterBarState extends State<DateRangeFilterBar> {
   @override
   Widget build(BuildContext context) {
     final chips = <(DatePreset, String)>[
-      (DatePreset.allTime, 'All Time'),
+      if (!widget.allTimeLast) (DatePreset.allTime, 'All Time'),
       (DatePreset.today, 'Today'),
       (DatePreset.yesterday, 'Yesterday'),
       (DatePreset.last7Days, 'Last 7 Days'),
@@ -101,6 +103,7 @@ class _DateRangeFilterBarState extends State<DateRangeFilterBar> {
             ? '${_fmt(_from!)} → ${_fmt(_to!)}'
             : 'Custom Range'
       ),
+      if (widget.allTimeLast) (DatePreset.allTime, 'All Time'),
     ];
 
     return SingleChildScrollView(

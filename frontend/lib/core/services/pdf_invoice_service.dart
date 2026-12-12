@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:http/http.dart' as http;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../network/api_client.dart';
 import '../../models/quotation_model.dart';
 import '../../models/invoice_model.dart';
 import '../../models/receipt_voucher_model.dart';
@@ -33,7 +35,9 @@ class PdfInvoiceService {
         m = {
           'qty': item.quantity,
           'quantity': item.quantity,
-          'description': item.isSectionTitle ? item.title : item.description,
+          'description': item.isSectionTitle
+              ? item.title
+              : (item.itemDescription.isNotEmpty ? '${item.description}\n${item.itemDescription}' : item.description),
           'name': item.isSectionTitle ? item.title : item.description,
           'item_code': item.itemCode,
           'code': item.itemCode,
@@ -77,9 +81,9 @@ class PdfInvoiceService {
         final r = num.tryParse((m['unit_price'] ?? m['rate'] ?? 0).toString()) ?? 0;
         return (q * r).toStringAsFixed(2);
       }
-      if (c.contains('vat%') || c.contains('tax%')) {
+      if (c.contains('vat%') || c.contains('tax%') || c.contains('vat %') || c.contains('tax %')) {
         final t = num.tryParse((m['tax_percent'] ?? 0).toString()) ?? 0;
-        return t.toStringAsFixed(0);
+        return '${t.toStringAsFixed(0)}%';
       }
       if (c == 'vat' || c == 'tax') {
         final q = num.tryParse((m['qty'] ?? m['quantity'] ?? 1).toString()) ?? 1;
@@ -99,120 +103,193 @@ class PdfInvoiceService {
         final q = num.tryParse((m['qty'] ?? m['quantity'] ?? 1).toString()) ?? 1;
         final r = num.tryParse((m['unit_price'] ?? m['rate'] ?? 0).toString()) ?? 0;
         final t = num.tryParse((m['tax_percent'] ?? 0).toString()) ?? 0;
-        final stored = num.tryParse((m['total'] ?? m['amount'] ?? 0).toString()) ?? 0;
-        final val = stored > 0 ? stored : (q * r * (1 + t / 100));
+        final d = num.tryParse((m['discount_percent'] ?? 0).toString()) ?? 0;
+        final rawStored = m['total'] ?? m['amount'];
+        final stored = rawStored != null ? num.tryParse(rawStored.toString()) : null;
+        final discounted = (q * r) * (1 - d / 100);
+        final val = stored ?? (discounted * (1 + t / 100));
         return val.toStringAsFixed(2);
       }
       return (m[col] ?? m.entries.where((e) => e.key.toLowerCase().trim() == c).firstOrNull?.value ?? '').toString();
     }
 
     final tableEl = elements.where((e) => e.type == 'table').firstOrNull;
-    final double actualTableH = 22.0 + (items.isEmpty ? 1 : items.length) * 20.0 + 20.0;
-    final double deltaY = tableEl != null ? (actualTableH - tableEl.h) : 0.0;
 
-    return pw.Page(
+    pw.Widget buildSingleEl(CanvasElement el, {double? topOverride}) {
+      final fg = _pdfColorFromHex(el.colorHex, PdfColors.blueGrey900);
+      final hasBg = el.bgColorHex.isNotEmpty;
+      final bg = hasBg ? _pdfColorFromHex(el.bgColorHex, PdfColors.white) : null;
+      final hasBorder = el.borderWidth > 0 && el.borderColorHex.isNotEmpty;
+      final borderColor = _pdfColorFromHex(el.borderColorHex, PdfColors.grey700);
+
+      pw.Widget child;
+      if (el.type == 'line') {
+        child = pw.Container(
+          width: el.w,
+          height: el.borderWidth > 0 ? el.borderWidth : 1.0,
+          color: fg,
+        );
+      } else if (el.type == 'box') {
+        child = pw.Container(
+          width: el.w,
+          height: el.h,
+          decoration: pw.BoxDecoration(
+            color: bg,
+            border: hasBorder ? pw.Border.all(color: borderColor, width: el.borderWidth) : null,
+          ),
+        );
+      } else if (el.type == 'image') {
+        final img = el.imageSource == '{{branch_logo}}'
+            ? branchLogo
+            : (_decodeLogo(el.imageSource) ?? branchLogo);
+        child = img != null ? pw.Image(img, fit: pw.BoxFit.contain) : pw.SizedBox();
+      } else {
+        final align = el.align == 'center'
+            ? pw.TextAlign.center
+            : (el.align == 'right' ? pw.TextAlign.right : pw.TextAlign.left);
+        child = pw.Container(
+          width: el.w,
+          height: el.h,
+          decoration: pw.BoxDecoration(
+            color: bg,
+            border: hasBorder ? pw.Border.all(color: borderColor, width: el.borderWidth) : null,
+          ),
+          child: pw.Text(
+            resolveTags(el.text),
+            textAlign: align,
+            style: pw.TextStyle(
+              fontSize: el.fontSize,
+              fontWeight: el.bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+              fontStyle: el.italic ? pw.FontStyle.italic : pw.FontStyle.normal,
+              color: fg,
+            ),
+          ),
+        );
+      }
+
+      return pw.Positioned(
+        left: el.x,
+        top: topOverride ?? el.y,
+        child: pw.SizedBox(width: el.w, height: el.h, child: child),
+      );
+    }
+
+    if (tableEl == null) {
+      return pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: pw.EdgeInsets.zero,
+        build: (ctx) => pw.Stack(children: elements.map((el) => buildSingleEl(el)).toList()),
+      );
+    }
+
+    final aboveElements = elements.where((e) => e.id != tableEl.id && e.y < (tableEl.y + tableEl.h - 12)).toList();
+    final belowElements = elements.where((e) => e.id != tableEl.id && e.y >= (tableEl.y + tableEl.h - 12)).toList();
+
+    final rawCols = tableEl.tableColumns.isEmpty ? ['SL No', 'Item Name', 'Qty', 'Unit price', 'Total'] : tableEl.tableColumns;
+    final hasSl = rawCols.any((c) {
+      final lc = c.toLowerCase().trim();
+      return lc == 'sl. no' || lc == 'sl no' || lc == 'sr no' || lc == 's.no' || lc == '#';
+    });
+    final cols = hasSl ? rawCols : ['SL No', ...rawCols];
+    final tableFg = _pdfColorFromHex(tableEl.colorHex, PdfColors.blueGrey900);
+    final headerBg = tableEl.bgColorHex.isNotEmpty
+        ? _pdfColorFromHex(tableEl.bgColorHex, PdfColors.blueGrey50)
+        : PdfColors.blueGrey50;
+    final double tableFontSize = tableEl.fontSize.clamp(7.0, 9.0);
+    final Map<int, pw.TableColumnWidth> canvaColWidths = {};
+    for (int i = 0; i < cols.length; i++) {
+      final lc = cols[i].toLowerCase().trim();
+      if (lc == 'sl. no' || lc == 'sl no' || lc == 'sr no' || lc == 's.no' || lc == '#') {
+        canvaColWidths[i] = const pw.FixedColumnWidth(30);
+      } else if (lc.contains('item name') || lc.contains('description')) {
+        canvaColWidths[i] = const pw.FlexColumnWidth(3.0);
+      } else if (lc.contains('code') && !lc.contains('hs')) {
+        canvaColWidths[i] = const pw.FixedColumnWidth(50);
+      } else if (lc.contains('qty')) {
+        canvaColWidths[i] = const pw.FixedColumnWidth(34);
+      } else if (lc.contains('tax') || lc.contains('vat')) {
+        canvaColWidths[i] = const pw.FixedColumnWidth(40);
+      } else if (lc.contains('unit price') || lc.contains('rate')) {
+        canvaColWidths[i] = const pw.FixedColumnWidth(58);
+      } else if (lc.contains('total') || lc.contains('amount')) {
+        canvaColWidths[i] = const pw.FixedColumnWidth(64);
+      } else {
+        canvaColWidths[i] = const pw.FlexColumnWidth(1.3);
+      }
+    }
+
+    final tableWidget = pw.Padding(
+      padding: pw.EdgeInsets.only(
+        left: tableEl.x.clamp(0.0, 500.0),
+        right: (PdfPageFormat.a4.width - tableEl.x - tableEl.w).clamp(0.0, 500.0),
+      ),
+      child: pw.Table(
+        border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.6),
+        columnWidths: canvaColWidths,
+        children: [
+          pw.TableRow(
+            repeat: true,
+            decoration: pw.BoxDecoration(color: headerBg),
+            children: cols
+                .map((c) => pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+                      child: pw.Text(
+                        c,
+                        style: pw.TextStyle(fontSize: tableFontSize, fontWeight: pw.FontWeight.bold, color: tableFg),
+                        textAlign: pw.TextAlign.left,
+                      ),
+                    ))
+                .toList(),
+          ),
+          ...items.asMap().entries.map((entry) => pw.TableRow(
+                children: cols
+                    .map((c) => pw.Padding(
+                          padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+                          child: pw.Text(
+                            cellFor(entry.value, c, entry.key),
+                            textAlign: pw.TextAlign.left,
+                            style: pw.TextStyle(fontSize: tableFontSize, color: PdfColors.grey900),
+                          ),
+                        ))
+                    .toList(),
+              )),
+        ],
+      ),
+    );
+
+    double minBelowY = tableEl.y + tableEl.h;
+    double belowHeight = 0.0;
+    if (belowElements.isNotEmpty) {
+      minBelowY = belowElements.map((e) => e.y).reduce((a, b) => a < b ? a : b);
+      belowHeight = belowElements
+          .map((e) => (e.y - minBelowY) + e.h)
+          .reduce((a, b) => a > b ? a : b) + 16.0;
+    }
+
+    return pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
       margin: pw.EdgeInsets.zero,
-      build: (ctx) {
-        return pw.Stack(
-          children: elements.map((el) {
-            final isBelowTable = tableEl != null && el.id != tableEl.id && el.y >= (tableEl.y + tableEl.h - 12);
-            final double effY = isBelowTable ? (el.y + deltaY).clamp(0.0, 810.0) : el.y;
-            final fg = _pdfColorFromHex(el.colorHex, PdfColors.blueGrey900);
-            final hasBg = el.bgColorHex.isNotEmpty;
-            final bg = hasBg ? _pdfColorFromHex(el.bgColorHex, PdfColors.white) : null;
-            final hasBorder = el.borderWidth > 0 && el.borderColorHex.isNotEmpty;
-            final borderColor = _pdfColorFromHex(el.borderColorHex, PdfColors.grey700);
-
-            pw.Widget child;
-            if (el.type == 'line') {
-              child = pw.Container(
-                width: el.w,
-                height: el.borderWidth > 0 ? el.borderWidth : 1.0,
-                color: fg,
-              );
-            } else if (el.type == 'box') {
-              child = pw.Container(
-                width: el.w,
-                height: el.h,
-                decoration: pw.BoxDecoration(
-                  color: bg,
-                  border: hasBorder ? pw.Border.all(color: borderColor, width: el.borderWidth) : null,
-                ),
-              );
-            } else if (el.type == 'image') {
-              final img = el.imageSource == '{{branch_logo}}'
-                  ? branchLogo
-                  : (_decodeLogo(el.imageSource) ?? branchLogo);
-              child = img != null ? pw.Image(img, fit: pw.BoxFit.contain) : pw.SizedBox();
-            } else if (el.type == 'table') {
-              final cols = el.tableColumns.isEmpty ? ['Qty', 'Item Name', 'Unit price', 'Total'] : el.tableColumns;
-              final headerBg = el.bgColorHex.isNotEmpty
-                  ? _pdfColorFromHex(el.bgColorHex, PdfColors.grey300)
-                  : PdfColors.grey300;
-              child = pw.Table(
-                border: pw.TableBorder.all(color: borderColor, width: 0.6),
-                children: [
-                  pw.TableRow(
-                    decoration: pw.BoxDecoration(color: headerBg),
-                    children: cols
-                        .map((c) => pw.Padding(
-                              padding: const pw.EdgeInsets.all(4),
-                              child: pw.Text(
-                                c,
-                                style: pw.TextStyle(fontSize: el.fontSize, fontWeight: pw.FontWeight.bold, color: fg),
-                                textAlign: pw.TextAlign.center,
-                              ),
-                            ))
-                        .toList(),
-                  ),
-                  ...items.asMap().entries.map((entry) => pw.TableRow(
-                        children: cols
-                            .map((c) => pw.Padding(
-                                  padding: const pw.EdgeInsets.all(4),
-                                  child: pw.Text(
-                                    cellFor(entry.value, c, entry.key),
-                                    style: pw.TextStyle(fontSize: el.fontSize),
-                                  ),
-                                ))
-                            .toList(),
-                      )),
-                ],
-              );
-            } else {
-              final align = el.align == 'center'
-                  ? pw.TextAlign.center
-                  : (el.align == 'right' ? pw.TextAlign.right : pw.TextAlign.left);
-              child = pw.Container(
-                width: el.w,
-                height: el.h,
-                decoration: pw.BoxDecoration(
-                  color: bg,
-                  border: hasBorder ? pw.Border.all(color: borderColor, width: el.borderWidth) : null,
-                ),
-                child: pw.Text(
-                  resolveTags(el.text),
-                  textAlign: align,
-                  style: pw.TextStyle(
-                    fontSize: el.fontSize,
-                    fontWeight: el.bold ? pw.FontWeight.bold : pw.FontWeight.normal,
-                    fontStyle: el.italic ? pw.FontStyle.italic : pw.FontStyle.normal,
-                    color: fg,
-                  ),
-                ),
-              );
-            }
-
-            return pw.Positioned(
-              left: el.x,
-              top: effY,
-              child: el.type == 'table'
-                  ? pw.SizedBox(width: el.w, child: child)
-                  : pw.SizedBox(width: el.w, height: el.h, child: child),
-            );
-          }).toList(),
-        );
-      },
+      build: (ctx) => [
+        if (aboveElements.isNotEmpty)
+          pw.SizedBox(
+            width: PdfPageFormat.a4.width,
+            height: tableEl.y.clamp(20.0, 780.0),
+            child: pw.Stack(children: aboveElements.map((el) => buildSingleEl(el)).toList()),
+          ),
+        tableWidget,
+        if (belowElements.isNotEmpty) ...[
+          pw.SizedBox(height: 12),
+          pw.SizedBox(
+            width: PdfPageFormat.a4.width,
+            height: belowHeight.clamp(20.0, 780.0),
+            child: pw.Stack(
+              children: belowElements
+                  .map((el) => buildSingleEl(el, topOverride: (el.y - minBelowY).clamp(0.0, 760.0)))
+                  .toList(),
+            ),
+          ),
+        ],
+      ],
     );
   }
 
@@ -241,6 +318,42 @@ class PdfInvoiceService {
     return null;
   }
 
+  static Future<pw.MemoryImage?> _resolveLogo(String? logo) async {
+    if (logo == null || logo.trim().isEmpty) return null;
+    final trimmed = logo.trim();
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('/')) {
+      final resolvedUrl = ApiClient.resolveMediaUrl(trimmed);
+      if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+        try {
+          final resp = await http.get(Uri.parse(resolvedUrl)).timeout(const Duration(seconds: 5));
+          if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+            return pw.MemoryImage(resp.bodyBytes);
+          }
+        } catch (_) {}
+      }
+      return null;
+    }
+    return _decodeLogo(trimmed);
+  }
+
+  static Future<pw.ThemeData?> _loadUnicodeTheme() async {
+    try {
+      final base = await PdfGoogleFonts.notoSansRegular();
+      final bold = await PdfGoogleFonts.notoSansBold();
+      pw.Font? arabic;
+      try {
+        arabic = await PdfGoogleFonts.notoSansArabicRegular();
+      } catch (_) {}
+      return pw.ThemeData.withFont(
+        base: base,
+        bold: bold,
+        fontFallback: [if (arabic != null) arabic],
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<Uint8List> generateQuotationPdf(
     QuotationModel quotation, {
     String companyName = 'Total Desk',
@@ -252,11 +365,12 @@ class PdfInvoiceService {
     String? companyLogo,
     bool includeCst = false,
   }) async {
-    final pdf = pw.Document();
+    final theme = await _loadUnicodeTheme();
+    final pdf = pw.Document(theme: theme);
     final curr = quotation.currency.isNotEmpty ? quotation.currency : 'INR';
     final hasCustomTpl = quotation.templateSnapshot.isNotEmpty;
     final tpl = TemplateLayoutConfig.fromJson(quotation.templateSnapshot, docType: 'QUOTATION');
-    final logoImage = _decodeLogo(tpl.logoOverride.trim().isNotEmpty ? tpl.logoOverride : companyLogo);
+    final logoImage = await _resolveLogo(tpl.logoOverride.trim().isNotEmpty ? tpl.logoOverride : companyLogo);
     final tplColor = _pdfColorFromHex(tpl.primaryColorHex, PdfColors.indigo800);
     final tplAccent = _pdfColorFromHex(tpl.accentColorHex, PdfColors.green800);
     final borderRadius = tpl.borderStyle == 'rounded' ? 10.0 : 4.0;
@@ -303,13 +417,27 @@ class PdfInvoiceService {
     }
 
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(32),
-        build: (pw.Context context) {
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
+        footer: (pw.Context context) => pw.Container(
+          margin: const pw.EdgeInsets.only(top: 8),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
+              pw.Text(
+                'Thank you for your business! This quotation is valid for 15 days from issue date.',
+                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey500),
+              ),
+              pw.Text(
+                'Page ${context.pageNumber} of ${context.pagesCount}',
+                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey500),
+              ),
+            ],
+          ),
+        ),
+        build: (pw.Context context) {
+          return [
               // Header
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -456,25 +584,25 @@ class PdfInvoiceService {
                 final showTax = quotation.showTax;
 
                 final Map<int, pw.TableColumnWidth> colWidths = {
-                  0: const pw.FixedColumnWidth(22),
+                  0: const pw.FixedColumnWidth(32),
                   1: const pw.FlexColumnWidth(3.0),
                 };
                 final hasItemCode = quotation.items.any((i) => i.itemCode.trim().isNotEmpty);
                 int cIdx = 2;
-                if (hasItemCode) colWidths[cIdx++] = const pw.FixedColumnWidth(58); // Item Code
+                if (hasItemCode) colWidths[cIdx++] = const pw.FixedColumnWidth(50); // Item Code
                 for (int i = 0; i < customCols.length; i++) {
-                  colWidths[cIdx++] = const pw.FlexColumnWidth(1.3);
+                  colWidths[cIdx++] = const pw.FlexColumnWidth(1.2);
                 }
-                if (showQty) colWidths[cIdx++] = const pw.FixedColumnWidth(38);
+                if (showQty) colWidths[cIdx++] = const pw.FixedColumnWidth(34);
                 if (includeCst) {
                   colWidths[cIdx++] = const pw.FixedColumnWidth(44); // CST
-                  colWidths[cIdx++] = const pw.FixedColumnWidth(50); // SUM Cost
+                  colWidths[cIdx++] = const pw.FixedColumnWidth(48); // SUM Cost
                 }
-                if (showPrice) colWidths[cIdx++] = const pw.FixedColumnWidth(52);
+                if (showPrice) colWidths[cIdx++] = const pw.FixedColumnWidth(60);
                 if (showTax && !includeCst) colWidths[cIdx++] = const pw.FixedColumnWidth(40);
-                colWidths[cIdx++] = const pw.FixedColumnWidth(58); // Total
+                colWidths[cIdx++] = const pw.FixedColumnWidth(68); // Total
                 if (includeCst) {
-                  colWidths[cIdx++] = const pw.FixedColumnWidth(48); // Margin
+                  colWidths[cIdx++] = const pw.FixedColumnWidth(50); // Margin
                 }
 
                 return pw.Table(
@@ -486,27 +614,28 @@ class PdfInvoiceService {
                   children: [
                     // Table Header
                     pw.TableRow(
+                      repeat: true,
                       decoration: pw.BoxDecoration(color: includeCst ? PdfColors.amber50 : tplColor),
                       children: [
-                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('#', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: includeCst ? PdfColors.black : PdfColors.white))),
-                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Item Description', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: includeCst ? PdfColors.black : PdfColors.white))),
+                        pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('SL No', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: includeCst ? PdfColors.black : PdfColors.white))),
+                        pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('Item Description', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: includeCst ? PdfColors.black : PdfColors.white))),
                         if (hasItemCode)
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Item Code', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: includeCst ? PdfColors.black : PdfColors.white))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('Item Code', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: includeCst ? PdfColors.black : PdfColors.white))),
                         for (final col in customCols)
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(col, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: includeCst ? PdfColors.black : PdfColors.white))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text(col, textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: includeCst ? PdfColors.black : PdfColors.white))),
                         if (showQty)
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Qty', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: includeCst ? PdfColors.black : PdfColors.white))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('Qty', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: includeCst ? PdfColors.black : PdfColors.white))),
                         if (includeCst) ...[
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('CST', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: PdfColors.amber900))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('SUM', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: PdfColors.amber900))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('CST', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: PdfColors.amber900))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('SUM', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: PdfColors.amber900))),
                         ],
                         if (showPrice)
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Rate', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: includeCst ? PdfColors.black : PdfColors.white))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('Rate', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: includeCst ? PdfColors.black : PdfColors.white))),
                         if (showTax && !includeCst)
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Tax %', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: PdfColors.white))),
-                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Total', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: includeCst ? PdfColors.black : PdfColors.white))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('Tax %', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: PdfColors.white))),
+                        pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('Total', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: includeCst ? PdfColors.black : PdfColors.white))),
                         if (includeCst)
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Margin', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: PdfColors.green900))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('Margin', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: PdfColors.green900))),
                       ],
                     ),
                     // Items & Section Title Rows
@@ -549,24 +678,46 @@ class PdfInvoiceService {
                       return pw.TableRow(
                         children: [
                           pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('$idx', style: const pw.TextStyle(fontSize: 8))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(item.description, style: const pw.TextStyle(fontSize: 8.5))),
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.all(5),
+                            child: pw.Column(
+                              crossAxisAlignment: pw.CrossAxisAlignment.start,
+                              children: [
+                                pw.Text(
+                                  item.description,
+                                  style: pw.TextStyle(
+                                    fontSize: 8.5,
+                                    fontWeight: item.itemDescription.isNotEmpty ? pw.FontWeight.bold : pw.FontWeight.normal,
+                                  ),
+                                ),
+                                if (item.itemDescription.isNotEmpty)
+                                  pw.Padding(
+                                    padding: const pw.EdgeInsets.only(top: 2),
+                                    child: pw.Text(
+                                      item.itemDescription,
+                                      style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                           if (hasItemCode)
                             pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(item.itemCode.isNotEmpty ? item.itemCode : '-', style: const pw.TextStyle(fontSize: 8))),
                           for (final col in customCols)
                             pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(item.customFields[col] ?? '-', style: const pw.TextStyle(fontSize: 8))),
                           if (showQty)
-                            pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(item.quantity.toStringAsFixed(item.quantity.truncateToDouble() == item.quantity ? 0 : 2), textAlign: pw.TextAlign.right, style: const pw.TextStyle(fontSize: 8))),
+                            pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text(item.quantity.toStringAsFixed(item.quantity.truncateToDouble() == item.quantity ? 0 : 2), textAlign: pw.TextAlign.left, style: const pw.TextStyle(fontSize: 8))),
                           if (includeCst) ...[
-                            pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(item.costPrice.toStringAsFixed(2), textAlign: pw.TextAlign.right, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey800))),
-                            pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(costSum.toStringAsFixed(2), textAlign: pw.TextAlign.right, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey800))),
+                            pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text(item.costPrice.toStringAsFixed(2), textAlign: pw.TextAlign.left, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey800))),
+                            pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text(costSum.toStringAsFixed(2), textAlign: pw.TextAlign.left, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey800))),
                           ],
                           if (showPrice)
-                            pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('$curr ${item.unitPrice.toStringAsFixed(2)}', textAlign: pw.TextAlign.right, style: const pw.TextStyle(fontSize: 8))),
+                            pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('$curr ${item.unitPrice.toStringAsFixed(2)}', textAlign: pw.TextAlign.left, style: const pw.TextStyle(fontSize: 8))),
                           if (showTax && !includeCst)
-                            pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('${item.taxPercent}%', textAlign: pw.TextAlign.right, style: const pw.TextStyle(fontSize: 8))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('$curr ${item.total.toStringAsFixed(2)}', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold))),
+                            pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('${item.taxPercent}%', textAlign: pw.TextAlign.left, style: const pw.TextStyle(fontSize: 8))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('$curr ${item.total.toStringAsFixed(2)}', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold))),
                           if (includeCst)
-                            pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(grossProfit.toStringAsFixed(2), textAlign: pw.TextAlign.right, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: grossProfit >= 0 ? PdfColors.green800 : PdfColors.red800))),
+                            pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text(grossProfit.toStringAsFixed(2), textAlign: pw.TextAlign.left, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: grossProfit >= 0 ? PdfColors.green800 : PdfColors.red800))),
                         ],
                       );
                     }),
@@ -663,17 +814,7 @@ class PdfInvoiceService {
                   height: 2,
                   color: tplAccent,
                 ),
-              pw.Spacer(),
-
-              // Footer
-              pw.Center(
-                child: pw.Text(
-                  'Thank you for your business! This quotation is valid for 15 days from issue date.',
-                  style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey500),
-                ),
-              ),
-            ],
-          );
+          ];
         },
       ),
     );
@@ -691,10 +832,11 @@ class PdfInvoiceService {
     String? companyWebsite,
     String? companyLogo,
   }) async {
-    final pdf = pw.Document();
+    final theme = await _loadUnicodeTheme();
+    final pdf = pw.Document(theme: theme);
     final curr = invoice.currency.isNotEmpty ? invoice.currency : 'INR';
     final tpl = TemplateLayoutConfig.fromJson(invoice.templateSnapshot, docType: 'INVOICE');
-    final logoImage = _decodeLogo(tpl.logoOverride.trim().isNotEmpty ? tpl.logoOverride : companyLogo);
+    final logoImage = await _resolveLogo(tpl.logoOverride.trim().isNotEmpty ? tpl.logoOverride : companyLogo);
     final tplColor = _pdfColorFromHex(tpl.primaryColorHex, PdfColors.indigo800);
     final borderRadius = tpl.borderStyle == 'rounded' ? 10.0 : 4.0;
 
@@ -738,22 +880,36 @@ class PdfInvoiceService {
       return pdf.save();
     }
 
+    final isPaid = invoice.paymentStatus == 'PAID';
+    final isPartial = invoice.paymentStatus == 'PARTIAL';
+    final statusColor = isPaid
+        ? PdfColors.green800
+        : isPartial
+            ? PdfColors.orange800
+            : PdfColors.red800;
+
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(32),
-        build: (pw.Context context) {
-          final isPaid = invoice.paymentStatus == 'PAID';
-          final isPartial = invoice.paymentStatus == 'PARTIAL';
-          final statusColor = isPaid
-              ? PdfColors.green800
-              : isPartial
-                  ? PdfColors.orange800
-                  : PdfColors.red800;
-
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
+        footer: (pw.Context context) => pw.Container(
+          margin: const pw.EdgeInsets.only(top: 8),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
+              pw.Text(
+                'Thank you for your payment! This is an official system generated tax invoice.',
+                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey500),
+              ),
+              pw.Text(
+                'Page ${context.pageNumber} of ${context.pagesCount}',
+                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey500),
+              ),
+            ],
+          ),
+        ),
+        build: (pw.Context context) {
+          return [
               // Header
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -917,19 +1073,19 @@ class PdfInvoiceService {
                 final showTax = invoice.showTax;
 
                 final Map<int, pw.TableColumnWidth> colWidths = {
-                  0: const pw.FixedColumnWidth(24),
+                  0: const pw.FixedColumnWidth(32),
                   1: const pw.FlexColumnWidth(3.0),
                 };
                 final hasItemCode = invoice.items.any((i) => i.itemCode.trim().isNotEmpty);
                 int cIdx = 2;
-                if (hasItemCode) colWidths[cIdx++] = const pw.FixedColumnWidth(58); // Item Code
+                if (hasItemCode) colWidths[cIdx++] = const pw.FixedColumnWidth(50); // Item Code
                 for (int i = 0; i < customCols.length; i++) {
-                  colWidths[cIdx++] = const pw.FlexColumnWidth(1.4);
+                  colWidths[cIdx++] = const pw.FlexColumnWidth(1.2);
                 }
-                if (showQty) colWidths[cIdx++] = const pw.FixedColumnWidth(40);
+                if (showQty) colWidths[cIdx++] = const pw.FixedColumnWidth(34);
                 if (showPrice) colWidths[cIdx++] = const pw.FixedColumnWidth(60);
-                if (showTax) colWidths[cIdx++] = const pw.FixedColumnWidth(44);
-                colWidths[cIdx++] = const pw.FixedColumnWidth(65);
+                if (showTax) colWidths[cIdx++] = const pw.FixedColumnWidth(40);
+                colWidths[cIdx++] = const pw.FixedColumnWidth(68);
 
                 return pw.Table(
                   border: pw.TableBorder(
@@ -939,21 +1095,22 @@ class PdfInvoiceService {
                   columnWidths: colWidths,
                   children: [
                     pw.TableRow(
+                      repeat: true,
                       decoration: pw.BoxDecoration(color: invoice.templateSnapshot.isNotEmpty ? tplColor : PdfColors.indigo50),
                       children: [
-                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('#', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
-                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Item Description', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
+                        pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('SL No', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
+                        pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('Item Description', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
                         if (hasItemCode)
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Item Code', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('Item Code', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
                         for (final col in customCols)
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(col, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text(col, textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
                         if (showQty)
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Qty', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('Qty', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
                         if (showPrice)
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Rate', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('Rate', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
                         if (showTax)
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Tax %', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
-                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Total', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('Tax %', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
+                        pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('Total', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: invoice.templateSnapshot.isNotEmpty ? PdfColors.white : PdfColors.black))),
                       ],
                     ),
                     ...invoice.items.asMap().entries.map((entry) {
@@ -992,18 +1149,40 @@ class PdfInvoiceService {
                       return pw.TableRow(
                         children: [
                           pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('$idx', style: const pw.TextStyle(fontSize: 8.5))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(item.description, style: const pw.TextStyle(fontSize: 9))),
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.all(5),
+                            child: pw.Column(
+                              crossAxisAlignment: pw.CrossAxisAlignment.start,
+                              children: [
+                                pw.Text(
+                                  item.description,
+                                  style: pw.TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: item.itemDescription.isNotEmpty ? pw.FontWeight.bold : pw.FontWeight.normal,
+                                  ),
+                                ),
+                                if (item.itemDescription.isNotEmpty)
+                                  pw.Padding(
+                                    padding: const pw.EdgeInsets.only(top: 2),
+                                    child: pw.Text(
+                                      item.itemDescription,
+                                      style: const pw.TextStyle(fontSize: 7.8, color: PdfColors.grey700),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                           if (hasItemCode)
                             pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(item.itemCode.isNotEmpty ? item.itemCode : '-', style: const pw.TextStyle(fontSize: 8.5))),
                           for (final col in customCols)
                             pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(item.customFields[col] ?? '-', style: const pw.TextStyle(fontSize: 8.5))),
                           if (showQty)
-                            pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(item.quantity.toStringAsFixed(item.quantity.truncateToDouble() == item.quantity ? 0 : 2), textAlign: pw.TextAlign.right, style: const pw.TextStyle(fontSize: 8.5))),
+                            pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text(item.quantity.toStringAsFixed(item.quantity.truncateToDouble() == item.quantity ? 0 : 2), textAlign: pw.TextAlign.left, style: const pw.TextStyle(fontSize: 8.5))),
                           if (showPrice)
-                            pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('$curr ${item.unitPrice.toStringAsFixed(2)}', textAlign: pw.TextAlign.right, style: const pw.TextStyle(fontSize: 8.5))),
+                            pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('$curr ${item.unitPrice.toStringAsFixed(2)}', textAlign: pw.TextAlign.left, style: const pw.TextStyle(fontSize: 8.5))),
                           if (showTax)
-                            pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('${item.taxPercent}%', textAlign: pw.TextAlign.right, style: const pw.TextStyle(fontSize: 8.5))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('$curr ${item.total.toStringAsFixed(2)}', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold))),
+                            pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('${item.taxPercent}%', textAlign: pw.TextAlign.left, style: const pw.TextStyle(fontSize: 8.5))),
+                          pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6), child: pw.Text('$curr ${item.total.toStringAsFixed(2)}', textAlign: pw.TextAlign.left, style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold))),
                         ],
                       );
                     }),
@@ -1103,17 +1282,7 @@ class PdfInvoiceService {
                   height: 2,
                   color: tplColor,
                 ),
-              pw.Spacer(),
-
-              // Footer
-              pw.Center(
-                child: pw.Text(
-                  'Thank you for your payment! This is an official system generated tax invoice.',
-                  style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey500),
-                ),
-              ),
-            ],
-          );
+          ];
         },
       ),
     );
@@ -1346,10 +1515,11 @@ For any support, feel free to reply directly to this message.''';
     String? companyWebsite,
     String? companyLogo,
   }) async {
-    final pdf = pw.Document();
+    final theme = await _loadUnicodeTheme();
+    final pdf = pw.Document(theme: theme);
     final curr = voucher.currency.isNotEmpty ? voucher.currency : 'INR';
     final tpl = TemplateLayoutConfig.fromJson(voucher.templateSnapshot, docType: 'RECEIPT');
-    final logoImage = _decodeLogo(tpl.logoOverride.trim().isNotEmpty ? tpl.logoOverride : companyLogo);
+    final logoImage = await _resolveLogo(tpl.logoOverride.trim().isNotEmpty ? tpl.logoOverride : companyLogo);
     final tplColor = _pdfColorFromHex(tpl.primaryColorHex, PdfColors.blue900);
 
     pdf.addPage(

@@ -14,6 +14,7 @@ import '../../core/responsive/responsive_layout.dart';
 import '../../models/lead_model.dart';
 import '../../models/quotation_model.dart';
 import '../../models/invoice_model.dart';
+import '../../models/customer_model.dart';
 import '../../models/product_model.dart';
 import '../../models/plan_model.dart';
 import '../../models/document_template_model.dart';
@@ -25,6 +26,7 @@ import '../../providers/company_provider.dart';
 
 class QuotationFormDialog extends StatefulWidget {
   final LeadModel? lead;
+  final CustomerModel? customer;
   final bool isBill;
   final QuotationModel? quotationToEdit;
   final InvoiceModel? invoiceToEdit;
@@ -33,6 +35,7 @@ class QuotationFormDialog extends StatefulWidget {
   const QuotationFormDialog({
     super.key,
     this.lead,
+    this.customer,
     this.isBill = false,
     this.quotationToEdit,
     this.invoiceToEdit,
@@ -48,6 +51,7 @@ class _LineItemEntry {
   final TextEditingController titleController = TextEditingController();
   final TextEditingController itemCodeController = TextEditingController();
   final TextEditingController descriptionController = TextEditingController();
+  final TextEditingController itemDescriptionController = TextEditingController();
   final TextEditingController qtyController = TextEditingController(text: '1');
   final TextEditingController rateController = TextEditingController(text: '0.00');
   final TextEditingController cstController = TextEditingController(text: '0.00'); // Cost Price (CST)
@@ -64,6 +68,7 @@ class _LineItemEntry {
     titleController.dispose();
     itemCodeController.dispose();
     descriptionController.dispose();
+    itemDescriptionController.dispose();
     qtyController.dispose();
     rateController.dispose();
     cstController.dispose();
@@ -130,6 +135,7 @@ class _LineItemEntry {
       title: titleController.text.trim(),
       itemCode: itemCodeController.text.trim(),
       description: descriptionController.text.trim(),
+      itemDescription: itemDescriptionController.text.trim(),
       customFields: customFields,
       quantity: effQty,
       unitPrice: effRate,
@@ -146,6 +152,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
 
   late bool _createAsInvoice;
   LeadModel? _selectedLead;
+  String? _selectedCustomerId;
   late TextEditingController _nameController;
   late TextEditingController _phoneController;
   late TextEditingController _emailController;
@@ -178,6 +185,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
   String? _selectedBranchId;
   String? _selectedTemplateId;
   Map<String, dynamic> _selectedTemplateSnapshot = {};
+  bool _hasColumnChanges = false;
   final Map<String, TextEditingController> _customFieldControllers = {};
   final TextEditingController _bankDetailsController = TextEditingController();
 
@@ -191,15 +199,21 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     super.initState();
     _createAsInvoice = widget.isBill;
     final editQ = widget.quotationToEdit;
+    final editI = widget.invoiceToEdit;
     final lead = widget.lead;
+    final cust = widget.customer;
     _selectedLead = lead;
+    _selectedCustomerId = cust?.id;
 
     final user = context.read<AuthProvider>().currentUser;
     final comp = context.read<CompanyProvider>().activeCompanyDetail;
     _showMarginAnalysis = user?.hasPermission('quotations.view_cost_cst') ?? false;
 
-    if (editQ != null && editQ.currency.isNotEmpty) {
-      _currency = editQ.currency;
+    final editCurrency = editQ?.currency.isNotEmpty == true
+        ? editQ!.currency
+        : (editI?.currency.isNotEmpty == true ? editI!.currency : '');
+    if (editCurrency.isNotEmpty) {
+      _currency = editCurrency;
     } else if (user != null && user.companyCurrency.isNotEmpty) {
       _currency = user.companyCurrency;
     } else if (comp != null && comp.currency.isNotEmpty) {
@@ -209,44 +223,77 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     }
 
     _clientCodeController = TextEditingController(
-      text: editQ?.clientCode ?? '',
+      text: editQ?.clientCode ?? editI?.clientCode ?? cust?.clientCode ?? '',
     );
+    final existingRep = editQ?.salesRepName.isNotEmpty == true
+        ? editQ!.salesRepName
+        : (editI?.salesRepName.isNotEmpty == true ? editI!.salesRepName : '');
     _salesRepController = TextEditingController(
-      text: editQ?.salesRepName.isNotEmpty == true
-          ? editQ!.salesRepName
+      text: existingRep.isNotEmpty
+          ? existingRep
           : (user?.fullName.isNotEmpty == true ? user!.fullName : (user?.username ?? '')),
     );
     _incotermsController = TextEditingController(
-      text: editQ?.incoterms ?? '',
+      text: editQ?.incoterms ?? editI?.incoterms ?? '',
     );
+    final existingLoc = editQ?.location.isNotEmpty == true
+        ? editQ!.location
+        : (editI?.location.isNotEmpty == true ? editI!.location : '');
     _locationController = TextEditingController(
-      text: editQ?.location.isNotEmpty == true ? editQ!.location : (lead?.city ?? ''),
+      text: existingLoc.isNotEmpty ? existingLoc : (cust?.city.isNotEmpty == true ? cust!.city : (lead?.city ?? '')),
     );
+    final existingContact = editQ?.contactPerson.isNotEmpty == true
+        ? editQ!.contactPerson
+        : (editI?.contactPerson.isNotEmpty == true ? editI!.contactPerson : '');
     _contactPersonController = TextEditingController(
-      text: editQ?.contactPerson.isNotEmpty == true ? editQ!.contactPerson : (lead?.fullName ?? ''),
+      text: existingContact.isNotEmpty ? existingContact : (cust?.name.isNotEmpty == true ? cust!.name : (lead?.fullName ?? '')),
     );
-    _crNumberController = TextEditingController(text: editQ?.crNumber ?? '');
-    _hideCostInPdf = editQ?.hideCostInPdf ?? true;
+    _crNumberController = TextEditingController(text: editQ?.crNumber ?? editI?.crNumber ?? cust?.gstinTrn ?? '');
+    _hideCostInPdf = editQ?.hideCostInPdf ?? editI?.hideCostInPdf ?? true;
 
-    _nameController = TextEditingController(text: editQ?.customerName ?? lead?.fullName ?? '');
-    _phoneController = TextEditingController(text: editQ?.customerPhone ?? lead?.phoneNumber ?? '');
-    _emailController = TextEditingController(text: editQ?.customerEmail ?? lead?.email ?? '');
-    _addressController = TextEditingController(
-      text: editQ?.customerAddress.isNotEmpty == true
-          ? editQ!.customerAddress
-          : [lead?.city, lead?.state].where((s) => s != null && s.isNotEmpty).join(', '),
+    final custDisplay = cust != null
+        ? (cust.businessName.isNotEmpty ? cust.businessName : cust.name)
+        : '';
+    _nameController = TextEditingController(
+      text: editQ?.customerName ?? editI?.customerName ?? (custDisplay.isNotEmpty ? custDisplay : (lead?.fullName ?? '')),
     );
+    _phoneController = TextEditingController(
+      text: editQ?.customerPhone ?? editI?.customerPhone ?? cust?.phone ?? lead?.phoneNumber ?? '',
+    );
+    _emailController = TextEditingController(
+      text: editQ?.customerEmail ?? editI?.customerEmail ?? cust?.email ?? lead?.email ?? '',
+    );
+    final existingAddr = editQ?.customerAddress.isNotEmpty == true
+        ? editQ!.customerAddress
+        : (editI?.customerAddress.isNotEmpty == true ? editI!.customerAddress : '');
+    _addressController = TextEditingController(
+      text: existingAddr.isNotEmpty
+          ? existingAddr
+          : (cust?.address.isNotEmpty == true
+              ? cust!.address
+              : [lead?.city, lead?.state].where((s) => s != null && s.isNotEmpty).join(', ')),
+    );
+    final existingNotes = editQ?.notes.isNotEmpty == true
+        ? editQ!.notes
+        : (editI?.notes.isNotEmpty == true ? editI!.notes : '');
     _notesController = TextEditingController(
-      text: editQ?.notes.isNotEmpty == true
-          ? editQ!.notes
+      text: existingNotes.isNotEmpty
+          ? existingNotes
           : (lead?.notes.isNotEmpty == true ? 'Regarding: ${lead!.notes}' : ''),
     );
+    final existingTerms = editQ?.termsAndConditions.isNotEmpty == true
+        ? editQ!.termsAndConditions
+        : (editI?.termsAndConditions.isNotEmpty == true ? editI!.termsAndConditions : '');
     _termsController = TextEditingController(
-      text: editQ?.termsAndConditions.isNotEmpty == true
-          ? editQ!.termsAndConditions
+      text: existingTerms.isNotEmpty
+          ? existingTerms
           : 'JO Value below 5000: Should be fully paid in advance upon opening JO for all clients.\nJO Value above 5000: 50% advance payment & 50% postdated cheques in delivery timeline.\nOil maceration (minimum 1 week) | Bulk Maceration: 21 Days before filtering. Goods will be delivered in original packing. Approved orders will not be cancelled.',
     );
-    _validUntil = DateTime.now().add(const Duration(days: 15));
+    final String parsedDateStr = (editQ?.validUntil?.isNotEmpty == true)
+        ? (editQ?.validUntil ?? '')
+        : (editI?.dueDate ?? '');
+    _validUntil = (parsedDateStr.isNotEmpty ? DateTime.tryParse(parsedDateStr) : null) ??
+        DateTime.now().add(const Duration(days: 15));
 
     if (editQ != null) {
       _showQty = editQ.showQty;
@@ -255,16 +302,25 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
       if (editQ.customColumns.isNotEmpty) {
         _customColumns.addAll(editQ.customColumns);
       }
+    } else if (editI != null) {
+      _showQty = editI.showQty;
+      _showPrice = editI.showPrice;
+      _showTax = editI.showTax;
+      if (editI.customColumns.isNotEmpty) {
+        _customColumns.addAll(editI.customColumns);
+      }
     }
 
-    if (editQ != null && editQ.items.isNotEmpty) {
-      for (final it in editQ.items) {
+    final existingItems = editQ != null ? editQ.items : (editI != null ? editI.items : const <QuotationItemModel>[]);
+    if (existingItems.isNotEmpty) {
+      for (final it in existingItems) {
         final row = _LineItemEntry(rowType: it.rowType);
         if (it.isSectionTitle) {
           row.titleController.text = it.title.isNotEmpty ? it.title : it.description;
           row.titleController.addListener(() => setState(() {}));
         } else {
           row.descriptionController.text = it.description;
+          row.itemDescriptionController.text = it.itemDescription;
           row.itemCodeController.text = it.itemCode;
           row.qtyController.text = it.quantity == it.quantity.roundToDouble() ? it.quantity.toInt().toString() : it.quantity.toString();
           row.rateController.text = it.unitPrice.toStringAsFixed(2);
@@ -276,6 +332,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
             row.getCustomController(col, () => setState(() {})).text = val;
           });
           row.descriptionController.addListener(() => setState(() {}));
+          row.itemDescriptionController.addListener(() => setState(() {}));
           row.itemCodeController.addListener(() => setState(() {}));
           row.cstController.addListener(() => _onItemValuesChanged(row));
           row.qtyController.addListener(() => _onItemValuesChanged(row));
@@ -748,6 +805,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                             if (val.trim().isNotEmpty && !_customColumns.contains(val.trim())) {
                               setState(() {
                                 _customColumns.add(val.trim());
+                                _hasColumnChanges = true;
                                 for (var row in _items) {
                                   row.getCustomController(val.trim(), () => setState(() {}));
                                 }
@@ -771,6 +829,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                           if (text.isNotEmpty && !_customColumns.contains(text)) {
                             setState(() {
                               _customColumns.add(text);
+                              _hasColumnChanges = true;
                               for (var row in _items) {
                                 row.getCustomController(text, () => setState(() {}));
                               }
@@ -799,6 +858,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                             if (!_customColumns.contains(sug)) {
                               setState(() {
                                 _customColumns.add(sug);
+                                _hasColumnChanges = true;
                                 for (var row in _items) {
                                   row.getCustomController(sug, () => setState(() {}));
                                 }
@@ -815,11 +875,40 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                     Wrap(
                       spacing: 6,
                       runSpacing: 4,
-                      children: _customColumns.map((col) => Chip(
+                      children: _customColumns.map((col) => InputChip(
                         label: Text(col, style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF334155))),
+                        avatar: const Icon(Icons.edit_outlined, size: 13, color: Color(0xFF2563EB)),
                         backgroundColor: const Color(0xFFF1F5F9),
                         side: const BorderSide(color: Color(0xFFCBD5E1)),
                         deleteIcon: const Icon(Icons.close_rounded, size: 14, color: Color(0xFFEF4444)),
+                        onPressed: () async {
+                          final renameCtrl = TextEditingController(text: col);
+                          final renamed = await showDialog<String>(
+                            context: ctx,
+                            builder: (rCtx) => AlertDialog(
+                              title: const Text('Rename Column'),
+                              content: TextField(
+                                controller: renameCtrl,
+                                autofocus: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Column Name',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(rCtx), child: const Text('Cancel')),
+                                ElevatedButton(
+                                  onPressed: () => Navigator.pop(rCtx, renameCtrl.text.trim()),
+                                  child: const Text('Rename'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (renamed != null && renamed.isNotEmpty && renamed != col) {
+                            _renameCustomColumn(col, renamed);
+                            setDialogState(() {});
+                          }
+                        },
                         onDeleted: () {
                           _removeCustomColumn(col);
                           setDialogState(() {});
@@ -847,9 +936,30 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     );
   }
 
+  void _renameCustomColumn(String oldCol, String newCol) {
+    final cleanNew = newCol.trim();
+    if (cleanNew.isEmpty || cleanNew == oldCol || _customColumns.contains(cleanNew)) return;
+    setState(() {
+      final idx = _customColumns.indexOf(oldCol);
+      if (idx != -1) {
+        _customColumns[idx] = cleanNew;
+      }
+      for (final row in _items) {
+        final existing = row.customControllers.remove(oldCol);
+        final ctrl = row.getCustomController(cleanNew, () => setState(() {}));
+        if (existing != null) {
+          ctrl.text = existing.text;
+          existing.dispose();
+        }
+      }
+      _hasColumnChanges = true;
+    });
+  }
+
   void _removeCustomColumn(String col) {
     setState(() {
       _customColumns.remove(col);
+      _hasColumnChanges = true;
       for (var row in _items) {
         row.customControllers[col]?.dispose();
         row.customControllers.remove(col);
@@ -1077,6 +1187,102 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     );
   }
 
+  Future<void> _openCustomerPickerDialog() async {
+    final leadProvider = context.read<LeadProvider>();
+    if (leadProvider.customers.isEmpty) {
+      await leadProvider.fetchCustomers();
+    }
+    if (!mounted) return;
+    final searchCtrl = TextEditingController();
+    final picked = await showDialog<CustomerModel>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final q = searchCtrl.text.trim().toLowerCase();
+          final matches = leadProvider.customers.where((c) {
+            if (q.isEmpty) return true;
+            return c.name.toLowerCase().contains(q) ||
+                c.businessName.toLowerCase().contains(q) ||
+                c.phone.toLowerCase().contains(q);
+          }).toList();
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Text('Select Customer', style: GoogleFonts.inter(fontWeight: FontWeight.w800, fontSize: 16)),
+            content: SizedBox(
+              width: 420,
+              height: 360,
+              child: Column(
+                children: [
+                  TextField(
+                    controller: searchCtrl,
+                    onChanged: (_) => setDialogState(() {}),
+                    decoration: const InputDecoration(
+                      hintText: 'Search by name, business, or phone...',
+                      prefixIcon: Icon(Icons.search_rounded),
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: matches.isEmpty
+                        ? Center(
+                            child: Text(
+                              'No customers found.',
+                              style: GoogleFonts.inter(color: const Color(0xFF64748B)),
+                            ),
+                          )
+                        : ListView.separated(
+                            itemCount: matches.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            itemBuilder: (_, i) {
+                              final c = matches[i];
+                              return ListTile(
+                                dense: true,
+                                title: Text(
+                                  c.businessName.isNotEmpty ? c.businessName : c.name,
+                                  style: GoogleFonts.inter(fontWeight: FontWeight.w700, fontSize: 13),
+                                ),
+                                subtitle: Text(
+                                  '${c.businessName.isNotEmpty ? "${c.name} • " : ""}${c.phone}',
+                                  style: GoogleFonts.inter(fontSize: 11.5),
+                                ),
+                                onTap: () => Navigator.pop(ctx, c),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (picked != null && mounted) {
+      setState(() {
+        _selectedCustomerId = picked.id;
+        _nameController.text = picked.businessName.isNotEmpty ? picked.businessName : picked.name;
+        _contactPersonController.text = picked.name;
+        _phoneController.text = picked.phone;
+        _emailController.text = picked.email;
+        _addressController.text = picked.address.isNotEmpty
+            ? picked.address
+            : [picked.city, picked.state].where((s) => s.isNotEmpty).join(', ');
+        _locationController.text = picked.city;
+        _crNumberController.text = picked.gstinTrn;
+        _clientCodeController.text = picked.clientCode;
+        if (picked.branchId != null && picked.branchId!.isNotEmpty) {
+          _selectedBranchId = picked.branchId;
+        }
+      });
+    }
+  }
+
   Future<QuotationModel?> _saveQuotation() async {
     setState(() => _errorMessage = null);
     if (!_formKey.currentState!.validate()) {
@@ -1095,6 +1301,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
 
     final payload = <String, dynamic>{
       if (_selectedLead != null) 'lead': _selectedLead!.id,
+      if (_selectedCustomerId != null) 'customer': _selectedCustomerId,
       'customer_name': _nameController.text.trim(),
       'customer_phone': _phoneController.text.trim(),
       'customer_email': _emailController.text.trim(),
@@ -1131,7 +1338,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
       'hide_cost_in_pdf': _hideCostInPdf,
       'notes': _notesController.text.trim(),
       'terms_and_conditions': _termsController.text.trim(),
-      'status': 'SENT',
+      'status': widget.quotationToEdit != null ? widget.quotationToEdit!.status : 'SENT',
     };
 
     final result = widget.quotationToEdit != null
@@ -1140,6 +1347,8 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     setState(() => _isSaving = false);
     if (result == null && provider.errorMessage != null) {
       setState(() => _errorMessage = provider.errorMessage);
+    } else if (result != null) {
+      await _promptSaveColumnsToTemplateIfNeeded();
     }
     return result;
   }
@@ -1162,6 +1371,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
 
     final payload = <String, dynamic>{
       if (_selectedLead != null) 'lead': _selectedLead!.id,
+      if (_selectedCustomerId != null) 'customer': _selectedCustomerId,
       'customer_name': _nameController.text.trim(),
       'customer_phone': _phoneController.text.trim(),
       'customer_email': _emailController.text.trim(),
@@ -1210,8 +1420,240 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     setState(() => _isSaving = false);
     if (result == null && provider.errorMessage != null) {
       setState(() => _errorMessage = provider.errorMessage);
+    } else if (result != null) {
+      await _promptSaveColumnsToTemplateIfNeeded();
     }
     return result;
+  }
+
+  bool get _canManageTemplates {
+    final u = context.read<AuthProvider>().currentUser;
+    if (u == null) return false;
+    return u.isCompanyAdmin ||
+        u.hasPermission('templates.manage') ||
+        u.hasPermission('billing.manage_templates');
+  }
+
+  TemplateLayoutConfig _buildUpdatedTemplateLayout(DocumentTemplateModel? baseTpl) {
+    final layout = baseTpl != null
+        ? TemplateLayoutConfig.fromJson(baseTpl.layout.toJson(), docType: baseTpl.docType)
+        : TemplateLayoutConfig.fromJson(_selectedTemplateSnapshot, docType: _createAsInvoice ? 'INVOICE' : 'QUOTATION');
+    layout.customColumns = List<String>.from(_customColumns);
+    layout.showQty = _showQty;
+    layout.showPrice = _showPrice;
+    layout.showTax = _showTax;
+    layout.hideCostInPdf = _hideCostInPdf;
+    if (layout.useCanvasMode && layout.canvasElements.isNotEmpty) {
+      final hasItemCode = _items.any((it) => !it.isSectionTitle && it.itemCodeController.text.trim().isNotEmpty);
+      for (final el in layout.canvasElements) {
+        if (el.type == 'table') {
+          final hadCode = el.tableColumns.any((c) => c.toLowerCase().contains('code'));
+          el.tableColumns = [
+            'SL No',
+            if (hasItemCode || hadCode) 'Item Code',
+            if (_showQty) 'Qty',
+            'Item Name',
+            ..._customColumns,
+            if (_showPrice) 'Unit price',
+            if (_showTax) 'Tax %',
+            'Total',
+          ];
+        }
+      }
+    }
+    return layout;
+  }
+
+  Future<void> _promptSaveColumnsToTemplateIfNeeded({bool forcePrompt = false}) async {
+    if (!mounted) return;
+    if (!forcePrompt && !_hasColumnChanges) return;
+    if (!_canManageTemplates) {
+      _hasColumnChanges = false;
+      return;
+    }
+
+    final bp = context.read<BillingProvider>();
+    final docType = _createAsInvoice ? 'INVOICE' : 'QUOTATION';
+    final selectedTpl = _selectedTemplateId != null
+        ? bp.templatesForType(docType).where((t) => t.id == _selectedTemplateId).firstOrNull
+        : null;
+
+    final nameCtrl = TextEditingController(
+      text: selectedTpl != null ? '${selectedTpl.name} (Custom)' : '${docType == 'INVOICE' ? 'Invoice' : 'Quotation'} Custom Columns',
+    );
+    bool saveAsNew = selectedTpl == null;
+    bool setAsDefault = false;
+    bool isSavingTpl = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dCtx, setDlgState) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.view_column_rounded, color: Color(0xFF2563EB), size: 20),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Save Column Customizations?',
+                  style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'You updated the item table columns. Would you like to save these customizations to a template for future use?',
+                    style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF475569), height: 1.45),
+                  ),
+                  const SizedBox(height: 12),
+                  if (selectedTpl != null) ...[
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        !saveAsNew ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                        color: !saveAsNew ? const Color(0xFF2563EB) : const Color(0xFF94A3B8),
+                      ),
+                      title: Text(
+                        'Update "${selectedTpl.name}"',
+                        style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        'Overwrite the currently selected template columns',
+                        style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF64748B)),
+                      ),
+                      onTap: () => setDlgState(() => saveAsNew = false),
+                    ),
+                  ],
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      saveAsNew ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                      color: saveAsNew ? const Color(0xFF2563EB) : const Color(0xFF94A3B8),
+                    ),
+                    title: Text(
+                      'Save as New Template',
+                      style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      'Create a reusable template with these columns',
+                      style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF64748B)),
+                    ),
+                    onTap: () => setDlgState(() => saveAsNew = true),
+                  ),
+                  if (saveAsNew) ...[
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'New Template Name',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    CheckboxListTile(
+                      value: setAsDefault,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text('Set as default template', style: GoogleFonts.inter(fontSize: 12)),
+                      onChanged: (v) => setDlgState(() => setAsDefault = v ?? false),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSavingTpl
+                  ? null
+                  : () {
+                      _hasColumnChanges = false;
+                      Navigator.pop(ctx);
+                    },
+              child: Text('Only This Document', style: GoogleFonts.inter(color: const Color(0xFF64748B), fontWeight: FontWeight.w600)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2563EB),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: isSavingTpl
+                  ? null
+                  : () async {
+                      setDlgState(() => isSavingTpl = true);
+                      final newLayout = _buildUpdatedTemplateLayout(selectedTpl);
+                      DocumentTemplateModel? savedTpl;
+                      if (!saveAsNew && selectedTpl != null) {
+                        savedTpl = await bp.updateTemplate(
+                          id: selectedTpl.id,
+                          layout: newLayout,
+                        );
+                      } else {
+                        final tName = nameCtrl.text.trim().isEmpty
+                            ? 'Custom ${docType == 'INVOICE' ? 'Invoice' : 'Quotation'} Template'
+                            : nameCtrl.text.trim();
+                        savedTpl = await bp.createTemplate(
+                          name: tName,
+                          docType: docType,
+                          branchId: _selectedBranchId,
+                          isDefault: setAsDefault,
+                          layout: newLayout,
+                        );
+                      }
+                      if (!mounted) return;
+                      if (savedTpl != null) {
+                        setState(() {
+                          _selectedTemplateId = savedTpl!.id;
+                          _selectedTemplateSnapshot = savedTpl.layout.toJson();
+                          _hasColumnChanges = false;
+                        });
+                        Navigator.pop(ctx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Column customizations saved to "${savedTpl.name}".'),
+                            backgroundColor: AppColors.success,
+                          ),
+                        );
+                      } else {
+                        setDlgState(() => isSavingTpl = false);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(bp.errorMessage ?? 'Failed to save template.'),
+                            backgroundColor: AppColors.danger,
+                          ),
+                        );
+                      }
+                    },
+              child: isSavingTpl
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : Text(saveAsNew ? 'Create Template' : 'Update Template'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -1546,11 +1988,36 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                           children: [
                             Expanded(
                               flex: 3,
-                              child: _buildInput(
-                                label: 'Customer / Company Name *',
-                                controller: _nameController,
-                                icon: Icons.business_outlined,
-                                validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Expanded(
+                                    child: _buildInput(
+                                      label: 'Customer / Company Name *',
+                                      controller: _nameController,
+                                      icon: Icons.business_outlined,
+                                      validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Tooltip(
+                                    message: 'Pick Existing Customer',
+                                    child: InkWell(
+                                      onTap: _openCustomerPickerDialog,
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: Container(
+                                        height: 40,
+                                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFEFF6FF),
+                                          borderRadius: BorderRadius.circular(10),
+                                          border: Border.all(color: const Color(0xFFBFDBFE)),
+                                        ),
+                                        child: const Icon(Icons.person_search_rounded, size: 18, color: Color(0xFF1D4ED8)),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -2046,6 +2513,111 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                         ),
                         const SizedBox(height: 8),
 
+                        // Dedicated Table & Column Customization Bar
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.view_column_rounded, size: 15, color: Color(0xFF2563EB)),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'Table Columns:',
+                                        style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)),
+                                      ),
+                                    ],
+                                  ),
+                                  FilterChip(
+                                    label: Text('Qty', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600)),
+                                    selected: _showQty,
+                                    visualDensity: VisualDensity.compact,
+                                    onSelected: (v) => setState(() {
+                                      _showQty = v;
+                                      _hasColumnChanges = true;
+                                    }),
+                                  ),
+                                  FilterChip(
+                                    label: Text('Price', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600)),
+                                    selected: _showPrice,
+                                    visualDensity: VisualDensity.compact,
+                                    onSelected: (v) => setState(() {
+                                      _showPrice = v;
+                                      _hasColumnChanges = true;
+                                    }),
+                                  ),
+                                  FilterChip(
+                                    label: Text('Tax %', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600)),
+                                    selected: _showTax,
+                                    visualDensity: VisualDensity.compact,
+                                    onSelected: (v) => setState(() {
+                                      _showTax = v;
+                                      _hasColumnChanges = true;
+                                    }),
+                                  ),
+                                  OutlinedButton.icon(
+                                    onPressed: _showAddColumnDialog,
+                                    icon: const Icon(Icons.add_rounded, size: 14, color: Color(0xFF2563EB)),
+                                    label: Text(
+                                      'Add / Edit Columns',
+                                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      side: const BorderSide(color: Color(0xFFBFDBFE)),
+                                      backgroundColor: Colors.white,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                    ),
+                                  ),
+                                  if (_hasColumnChanges && _canManageTemplates)
+                                    ElevatedButton.icon(
+                                      onPressed: () => _promptSaveColumnsToTemplateIfNeeded(forcePrompt: true),
+                                      icon: const Icon(Icons.bookmark_add_outlined, size: 14),
+                                      label: Text('Save to Template', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(0xFF0F172A),
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                        elevation: 0,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              if (_customColumns.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: _customColumns.map((col) => InputChip(
+                                    label: Text(col, style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF334155))),
+                                    avatar: const Icon(Icons.edit_outlined, size: 13, color: Color(0xFF2563EB)),
+                                    backgroundColor: Colors.white,
+                                    side: const BorderSide(color: Color(0xFFCBD5E1)),
+                                    deleteIcon: const Icon(Icons.close_rounded, size: 14, color: Color(0xFFEF4444)),
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: _showAddColumnDialog,
+                                    onDeleted: () => _removeCustomColumn(col),
+                                  )).toList(),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+
                         // Line Items Scrollable Container
                         LayoutBuilder(
                           builder: (context, constraints) {
@@ -2309,91 +2881,109 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                                     ),
                                                   ),
                                                   const SizedBox(width: 8),
-                                                  // Product Search Autocomplete Field
+                                                  // Product Search Autocomplete + Item Description Below
                                                   Expanded(
-                                                    child: Autocomplete<ProductModel>(
-                                                      optionsBuilder: (TextEditingValue textVal) {
-                                                        if (textVal.text.trim().isEmpty) {
-                                                          return products.take(6);
-                                                        }
-                                                        return products.where((p) => p.name.toLowerCase().contains(textVal.text.toLowerCase()));
-                                                      },
-                                                      displayStringForOption: (ProductModel p) => p.name,
-                                                      onSelected: (ProductModel selection) {
-                                                        _applyProductToRow(item, selection);
-                                                      },
-                                                      fieldViewBuilder: (context, textEditingController, focusNode, onFieldSubmitted) {
-                                                        if (textEditingController.text != item.descriptionController.text && item.descriptionController.text.isNotEmpty) {
-                                                          textEditingController.text = item.descriptionController.text;
-                                                        }
-                                                        return TextFormField(
-                                                          controller: textEditingController,
-                                                          focusNode: focusNode,
-                                                          style: GoogleFonts.inter(fontSize: 12),
-                                                          onChanged: (val) {
-                                                            item.descriptionController.text = val;
-                                                            final match = products.where((p) => p.name.trim().toLowerCase() == val.trim().toLowerCase()).firstOrNull;
-                                                            if (match != null) {
-                                                              item.rateController.text = match.unitPrice.toStringAsFixed(2);
-                                                              item.taxController.text = match.taxPercent.toStringAsFixed(0);
-                                                              _onItemValuesChanged(item);
-                                                            } else {
-                                                              setState(() {});
+                                                    child: Column(
+                                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                                      children: [
+                                                        Autocomplete<ProductModel>(
+                                                          optionsBuilder: (TextEditingValue textVal) {
+                                                            if (textVal.text.trim().isEmpty) {
+                                                              return products.take(6);
                                                             }
+                                                            return products.where((p) => p.name.toLowerCase().contains(textVal.text.toLowerCase()));
                                                           },
-                                                          decoration: InputDecoration(
-                                                            hintText: 'Enter or pick product...',
-                                                            isDense: true,
-                                                            border: const OutlineInputBorder(),
-                                                            contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                                                            suffixIcon: IconButton(
-                                                              icon: const Icon(Icons.search_rounded, size: 16, color: Color(0xFF2563EB)),
-                                                              tooltip: 'Browse Catalog Items',
-                                                              padding: EdgeInsets.zero,
-                                                              constraints: const BoxConstraints(),
-                                                              onPressed: () => _showCatalogItemPickerDialog(
-                                                                products: products,
-                                                                targetItem: item,
+                                                          displayStringForOption: (ProductModel p) => p.name,
+                                                          onSelected: (ProductModel selection) {
+                                                            _applyProductToRow(item, selection);
+                                                          },
+                                                          fieldViewBuilder: (context, textEditingController, focusNode, onFieldSubmitted) {
+                                                            if (textEditingController.text != item.descriptionController.text && item.descriptionController.text.isNotEmpty) {
+                                                              textEditingController.text = item.descriptionController.text;
+                                                            }
+                                                            return TextFormField(
+                                                              controller: textEditingController,
+                                                              focusNode: focusNode,
+                                                              style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600),
+                                                              onChanged: (val) {
+                                                                item.descriptionController.text = val;
+                                                                final match = products.where((p) => p.name.trim().toLowerCase() == val.trim().toLowerCase()).firstOrNull;
+                                                                if (match != null) {
+                                                                  item.rateController.text = match.unitPrice.toStringAsFixed(2);
+                                                                  item.taxController.text = match.taxPercent.toStringAsFixed(0);
+                                                                  _onItemValuesChanged(item);
+                                                                } else {
+                                                                  setState(() {});
+                                                                }
+                                                              },
+                                                              decoration: InputDecoration(
+                                                                hintText: 'Item name (or pick product)...',
+                                                                isDense: true,
+                                                                border: const OutlineInputBorder(),
+                                                                contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                                                suffixIcon: IconButton(
+                                                                  icon: const Icon(Icons.search_rounded, size: 16, color: Color(0xFF2563EB)),
+                                                                  tooltip: 'Browse Catalog Items',
+                                                                  padding: EdgeInsets.zero,
+                                                                  constraints: const BoxConstraints(),
+                                                                  onPressed: () => _showCatalogItemPickerDialog(
+                                                                    products: products,
+                                                                    targetItem: item,
+                                                                  ),
+                                                                ),
                                                               ),
-                                                            ),
-                                                          ),
-                                                        );
-                                                      },
-                                                      optionsViewBuilder: (context, onSelected, options) {
-                                                        return Align(
-                                                          alignment: Alignment.topLeft,
-                                                          child: Material(
-                                                            elevation: 8,
-                                                            borderRadius: BorderRadius.circular(10),
-                                                            child: Container(
-                                                              width: 320,
-                                                              constraints: const BoxConstraints(maxHeight: 220),
-                                                              decoration: BoxDecoration(
-                                                                color: Colors.white,
+                                                            );
+                                                          },
+                                                          optionsViewBuilder: (context, onSelected, options) {
+                                                            return Align(
+                                                              alignment: Alignment.topLeft,
+                                                              child: Material(
+                                                                elevation: 8,
                                                                 borderRadius: BorderRadius.circular(10),
-                                                                border: Border.all(color: const Color(0xFFCBD5E1)),
+                                                                child: Container(
+                                                                  width: 320,
+                                                                  constraints: const BoxConstraints(maxHeight: 220),
+                                                                  decoration: BoxDecoration(
+                                                                    color: Colors.white,
+                                                                    borderRadius: BorderRadius.circular(10),
+                                                                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                                                                  ),
+                                                                  child: ListView.separated(
+                                                                    padding: const EdgeInsets.symmetric(vertical: 4),
+                                                                    shrinkWrap: true,
+                                                                    itemCount: options.length,
+                                                                    separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                                                                    itemBuilder: (context, i) {
+                                                                      final opt = options.elementAt(i);
+                                                                      return ListTile(
+                                                                        dense: true,
+                                                                        visualDensity: VisualDensity.compact,
+                                                                        title: Text(opt.name, style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A))),
+                                                                        subtitle: Text('Price: $_currency ${opt.unitPrice.toStringAsFixed(2)} · Tax ${opt.taxPercent.toStringAsFixed(0)}%', style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF64748B))),
+                                                                        trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 10, color: Color(0xFF94A3B8)),
+                                                                        onTap: () => onSelected(opt),
+                                                                      );
+                                                                    },
+                                                                  ),
+                                                                ),
                                                               ),
-                                                              child: ListView.separated(
-                                                                padding: const EdgeInsets.symmetric(vertical: 4),
-                                                                shrinkWrap: true,
-                                                                itemCount: options.length,
-                                                                separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                                                                itemBuilder: (context, i) {
-                                                                  final opt = options.elementAt(i);
-                                                                  return ListTile(
-                                                                    dense: true,
-                                                                    visualDensity: VisualDensity.compact,
-                                                                    title: Text(opt.name, style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A))),
-                                                                    subtitle: Text('Price: $_currency ${opt.unitPrice.toStringAsFixed(2)} · Tax ${opt.taxPercent.toStringAsFixed(0)}%', style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF64748B))),
-                                                                    trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 10, color: Color(0xFF94A3B8)),
-                                                                    onTap: () => onSelected(opt),
-                                                                  );
-                                                                },
-                                                              ),
-                                                            ),
+                                                            );
+                                                          },
+                                                        ),
+                                                        const SizedBox(height: 6),
+                                                        TextFormField(
+                                                          controller: item.itemDescriptionController,
+                                                          minLines: 1,
+                                                          maxLines: 2,
+                                                          style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF475569)),
+                                                          decoration: const InputDecoration(
+                                                            hintText: 'Item description / specifications (optional)...',
+                                                            isDense: true,
+                                                            border: OutlineInputBorder(),
+                                                            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                                                           ),
-                                                        );
-                                                      },
+                                                        ),
+                                                      ],
                                                     ),
                                                   ),
                                                   // Custom Columns Inputs
@@ -2422,6 +3012,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                                         controller: item.qtyController,
                                                         textAlign: TextAlign.right,
                                                         keyboardType: TextInputType.number,
+                                                        validator: (v) => (double.tryParse(v ?? '') ?? 0) < 0 ? '≥0' : null,
                                                         style: GoogleFonts.robotoMono(fontSize: 12),
                                                         decoration: const InputDecoration(
                                                           isDense: true,
@@ -2440,6 +3031,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                                         controller: item.rateController,
                                                         textAlign: TextAlign.right,
                                                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                                        validator: (v) => (double.tryParse(v ?? '') ?? 0) < 0 ? '≥0' : null,
                                                         style: GoogleFonts.robotoMono(fontSize: 12),
                                                         decoration: const InputDecoration(
                                                           isDense: true,
@@ -2458,6 +3050,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                                         controller: item.taxController,
                                                         textAlign: TextAlign.right,
                                                         keyboardType: TextInputType.number,
+                                                        validator: (v) => (double.tryParse(v ?? '') ?? 0) < 0 ? '≥0' : null,
                                                         style: GoogleFonts.robotoMono(fontSize: 12),
                                                         decoration: const InputDecoration(
                                                           isDense: true,
@@ -3438,7 +4031,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
 
     String cellFor(_LineItemEntry item, String col, int rowIdx) {
       final c = col.toLowerCase().trim();
-      if (c == 'sl. no' || c == 'sl no' || c == 'sr no' || c == 's.no' || c == '#') {
+      if (c == 'sl. no' || c == 'sl no' || c == 'sr no' || c == 's.no' || c == 'sl' || c == '#') {
         return '${rowIdx + 1}';
       }
       if (c.contains('qty')) return item.qtyController.text;
@@ -3446,14 +4039,14 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
         return item.descriptionController.text;
       }
       if (c.contains('code')) return item.itemCodeController.text;
-      if (c.contains('unit price') || c.contains('rate')) {
+      if (c.contains('unit price') || c.contains('rate') || c == 'price') {
         return item.rate.toStringAsFixed(2);
       }
       if (c.contains('ex. tax') || c.contains('subtotal')) {
         return (item.quantity * item.rate).toStringAsFixed(2);
       }
-      if (c.contains('vat%') || c.contains('tax%')) {
-        return item.taxPercent.toStringAsFixed(0);
+      if (c.contains('vat%') || c.contains('tax%') || c.contains('tax %') || c.contains('vat %')) {
+        return '${item.taxPercent.toStringAsFixed(item.taxPercent % 1 == 0 ? 0 : 2)}%';
       }
       if (c == 'vat' || c == 'tax') {
         return ((item.quantity * item.rate) * (item.taxPercent / 100)).toStringAsFixed(2);
@@ -3462,6 +4055,20 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
         return item.totalController.text;
       }
       return item.customControllers[col]?.text ?? '';
+    }
+
+    int colFlex(String col) {
+      final c = col.toLowerCase().trim();
+      if (c == 'sl. no' || c == 'sl no' || c == 'sr no' || c == 's.no' || c == 'sl' || c == '#') {
+        return 1;
+      }
+      if (c.contains('qty') || c.contains('tax %') || c.contains('tax%') || c.contains('vat%')) {
+        return 1;
+      }
+      if (c.contains('item name') || c.contains('description')) {
+        return 3;
+      }
+      return 2;
     }
 
     return LayoutBuilder(
@@ -3538,7 +4145,18 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                         : (el.imageSource.isNotEmpty ? el.imageSource : effectiveLogo);
                     child = src.isNotEmpty ? _buildPreviewLogo(src) : const SizedBox.shrink();
                   } else if (el.type == 'table') {
-                    final cols = el.tableColumns.isEmpty ? ['Qty', 'Item Name', 'Total'] : el.tableColumns;
+                    final hasItemCode = activeRows.any((r) => r.itemCodeController.text.trim().isNotEmpty) ||
+                        el.tableColumns.any((c) => c.toLowerCase().contains('code'));
+                    final List<String> cols = [
+                      'SL No',
+                      if (hasItemCode) 'Item Code',
+                      if (_showQty) 'Qty',
+                      'Item Name',
+                      ..._customColumns,
+                      if (_showPrice) 'Unit price',
+                      if (_showTax) 'Tax %',
+                      'Total',
+                    ];
                     final headerBg = hex(el.bgColorHex, fallback: const Color(0xFFCBD5E1));
                     final textCol = hex(el.colorHex, fallback: const Color(0xFF0F172A));
                     child = Container(
@@ -3553,11 +4171,15 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                             child: Row(
                               children: cols
                                   .map((c) => Expanded(
+                                        flex: colFlex(c),
                                         child: Padding(
-                                          padding: EdgeInsets.all(2.5 * scale),
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: 4.0 * scale,
+                                            vertical: 3.0 * scale,
+                                          ),
                                           child: Text(
                                             c,
-                                            textAlign: TextAlign.center,
+                                            textAlign: TextAlign.left,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: GoogleFonts.inter(
@@ -3576,21 +4198,57 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                   border: Border(top: BorderSide(color: Color(0xFFCBD5E1), width: 0.5)),
                                 ),
                                 child: Row(
-                                  children: cols
-                                      .map((c) => Expanded(
-                                            child: Padding(
-                                              padding: EdgeInsets.all(2.5 * scale),
-                                              child: Text(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: cols.map((c) {
+                                    final lc = c.toLowerCase().trim();
+                                    final isItemNameCol = lc.contains('item name') || lc == 'description';
+                                    final subDesc = isItemNameCol ? entry.value.itemDescriptionController.text.trim() : '';
+                                    return Expanded(
+                                      flex: colFlex(c),
+                                      child: Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: 4.0 * scale,
+                                          vertical: 3.0 * scale,
+                                        ),
+                                        child: isItemNameCol && subDesc.isNotEmpty
+                                            ? Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    cellFor(entry.value, c, entry.key),
+                                                    textAlign: TextAlign.left,
+                                                    maxLines: 2,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: GoogleFonts.inter(
+                                                      fontSize: (7.0 * scale).clamp(5.0, 10.0),
+                                                      fontWeight: FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    subDesc,
+                                                    textAlign: TextAlign.left,
+                                                    maxLines: 2,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: GoogleFonts.inter(
+                                                      fontSize: (6.0 * scale).clamp(4.5, 8.5),
+                                                      color: const Color(0xFF64748B),
+                                                    ),
+                                                  ),
+                                                ],
+                                              )
+                                            : Text(
                                                 cellFor(entry.value, c, entry.key),
+                                                textAlign: TextAlign.left,
                                                 maxLines: 2,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: GoogleFonts.inter(
                                                   fontSize: (7.0 * scale).clamp(5.0, 10.0),
                                                 ),
                                               ),
-                                            ),
-                                          ))
-                                      .toList(),
+                                      ),
+                                    );
+                                  }).toList(),
                                 ),
                               )),
                           Container(
@@ -3948,55 +4606,105 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
 
                         // Line Items Table
                         if (layout.isBlockVisible('items_table')) ...[
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: primary,
-                              borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
-                            ),
-                            child: Row(
+                          Builder(builder: (_) {
+                            final hasItemCode = _items.any((it) => !it.isSectionTitle && it.itemCodeController.text.trim().isNotEmpty);
+                            int slCounter = 0;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Expanded(flex: 4, child: Text('Description', style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w700, color: Colors.white))),
-                                if (_showQty)
-                                  Expanded(flex: 1, child: Text('Qty', textAlign: TextAlign.right, style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w700, color: Colors.white))),
-                                if (_showPrice)
-                                  Expanded(flex: 2, child: Text('Rate', textAlign: TextAlign.right, style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w700, color: Colors.white))),
-                                Expanded(flex: 2, child: Text('Total', textAlign: TextAlign.right, style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w700, color: Colors.white))),
-                              ],
-                            ),
-                          ),
-                          ..._items.map((item) {
-                            if (item.isSectionTitle) {
-                              return Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                color: const Color(0xFFF1F5F9),
-                                child: Text(
-                                  item.titleController.text.trim().isEmpty ? 'Section' : item.titleController.text.trim(),
-                                  style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w700, color: const Color(0xFF334155)),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: primary,
+                                    borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(flex: 1, child: Text('SL No', textAlign: TextAlign.left, style: GoogleFonts.inter(fontSize: 9.0, fontWeight: FontWeight.w700, color: Colors.white))),
+                                      if (hasItemCode)
+                                        Expanded(flex: 2, child: Text('Code', textAlign: TextAlign.left, style: GoogleFonts.inter(fontSize: 9.0, fontWeight: FontWeight.w700, color: Colors.white))),
+                                      Expanded(flex: 4, child: Text('Description', textAlign: TextAlign.left, style: GoogleFonts.inter(fontSize: 9.0, fontWeight: FontWeight.w700, color: Colors.white))),
+                                      ..._customColumns.map((col) => Expanded(
+                                            flex: 2,
+                                            child: Text(col, textAlign: TextAlign.left, maxLines: 1, overflow: TextOverflow.ellipsis, style: GoogleFonts.inter(fontSize: 9.0, fontWeight: FontWeight.w700, color: Colors.white)),
+                                          )),
+                                      if (_showQty)
+                                        Expanded(flex: 1, child: Text('Qty', textAlign: TextAlign.left, style: GoogleFonts.inter(fontSize: 9.0, fontWeight: FontWeight.w700, color: Colors.white))),
+                                      if (_showPrice)
+                                        Expanded(flex: 2, child: Text('Rate', textAlign: TextAlign.left, style: GoogleFonts.inter(fontSize: 9.0, fontWeight: FontWeight.w700, color: Colors.white))),
+                                      if (_showTax)
+                                        Expanded(flex: 1, child: Text('Tax %', textAlign: TextAlign.left, style: GoogleFonts.inter(fontSize: 9.0, fontWeight: FontWeight.w700, color: Colors.white))),
+                                      Expanded(flex: 2, child: Text('Total', textAlign: TextAlign.left, style: GoogleFonts.inter(fontSize: 9.0, fontWeight: FontWeight.w700, color: Colors.white))),
+                                    ],
+                                  ),
                                 ),
-                              );
-                            }
-                            final name = item.descriptionController.text.trim().isEmpty ? 'Line Item' : item.descriptionController.text.trim();
-                            final qty = double.tryParse(item.qtyController.text) ?? 1;
-                            final price = double.tryParse(item.rateController.text) ?? 0;
-                            final tax = double.tryParse(item.taxController.text) ?? 0;
-                            final lineTotal = (qty * price) * (1 + tax / 100);
-                            return Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0)))),
-                              child: Row(
-                                children: [
-                                  Expanded(flex: 4, child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF0F172A)))),
-                                  if (_showQty)
-                                    Expanded(flex: 1, child: Text(qty.toStringAsFixed(0), textAlign: TextAlign.right, style: GoogleFonts.robotoMono(fontSize: 9.5, color: const Color(0xFF475569)))),
-                                  if (_showPrice)
-                                    Expanded(flex: 2, child: Text(price.toStringAsFixed(2), textAlign: TextAlign.right, style: GoogleFonts.robotoMono(fontSize: 9.5, color: const Color(0xFF475569)))),
-                                  Expanded(flex: 2, child: Text('$_currency ${lineTotal.toStringAsFixed(2)}', textAlign: TextAlign.right, style: GoogleFonts.robotoMono(fontSize: 9.5, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)))),
-                                ],
-                              ),
+                                ..._items.map((item) {
+                                  if (item.isSectionTitle) {
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      color: const Color(0xFFF1F5F9),
+                                      child: Text(
+                                        item.titleController.text.trim().isEmpty ? 'Section' : item.titleController.text.trim(),
+                                        style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w700, color: const Color(0xFF334155)),
+                                      ),
+                                    );
+                                  }
+                                  slCounter++;
+                                  final name = item.descriptionController.text.trim().isEmpty ? 'Line Item' : item.descriptionController.text.trim();
+                                  final qty = double.tryParse(item.qtyController.text) ?? 1;
+                                  final price = double.tryParse(item.rateController.text) ?? 0;
+                                  final taxPct = item.taxPercent;
+                                  final lineTotal = item.computeLineTotal(showPrice: _showPrice, showQty: _showQty, showTax: _showTax);
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                    decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0)))),
+                                    child: Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(flex: 1, child: Text('$slCounter', textAlign: TextAlign.left, style: GoogleFonts.robotoMono(fontSize: 9.0, color: const Color(0xFF475569)))),
+                                        if (hasItemCode)
+                                          Expanded(flex: 2, child: Text(item.itemCodeController.text.trim(), textAlign: TextAlign.left, maxLines: 1, overflow: TextOverflow.ellipsis, style: GoogleFonts.robotoMono(fontSize: 9.0, color: const Color(0xFF475569)))),
+                                        Expanded(
+                                          flex: 4,
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: GoogleFonts.inter(fontSize: 9.0, fontWeight: FontWeight.w600, color: const Color(0xFF0F172A))),
+                                              if (item.itemDescriptionController.text.trim().isNotEmpty)
+                                                Text(
+                                                  item.itemDescriptionController.text.trim(),
+                                                  maxLines: 2,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: GoogleFonts.inter(fontSize: 8.0, color: const Color(0xFF64748B)),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        ..._customColumns.map((col) => Expanded(
+                                              flex: 2,
+                                              child: Text(
+                                                item.customControllers[col]?.text.trim() ?? '',
+                                                textAlign: TextAlign.left,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: GoogleFonts.inter(fontSize: 9.0, color: const Color(0xFF475569)),
+                                              ),
+                                            )),
+                                        if (_showQty)
+                                          Expanded(flex: 1, child: Text(qty.toStringAsFixed(0), textAlign: TextAlign.left, style: GoogleFonts.robotoMono(fontSize: 9.0, color: const Color(0xFF475569)))),
+                                        if (_showPrice)
+                                          Expanded(flex: 2, child: Text(price.toStringAsFixed(2), textAlign: TextAlign.left, style: GoogleFonts.robotoMono(fontSize: 9.0, color: const Color(0xFF475569)))),
+                                        if (_showTax)
+                                          Expanded(flex: 1, child: Text('${taxPct.toStringAsFixed(taxPct % 1 == 0 ? 0 : 2)}%', textAlign: TextAlign.left, style: GoogleFonts.robotoMono(fontSize: 9.0, color: const Color(0xFF475569)))),
+                                        Expanded(flex: 2, child: Text('$_currency ${lineTotal.toStringAsFixed(2)}', textAlign: TextAlign.left, style: GoogleFonts.robotoMono(fontSize: 9.0, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)))),
+                                      ],
+                                    ),
+                                  );
+                                }),
+                                const SizedBox(height: 10),
+                              ],
                             );
                           }),
-                          const SizedBox(height: 10),
                         ],
 
                         // Totals Breakdown

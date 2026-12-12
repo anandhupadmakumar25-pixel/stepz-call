@@ -17,6 +17,7 @@ import '../dashboard/company_admin_dashboard_screen.dart';
 import '../dashboard/telecaller_dashboard_screen.dart';
 import '../leads/lead_directory_screen.dart';
 import '../leads/add_lead_dialog.dart';
+import '../customers/customer_directory_screen.dart';
 import '../callbacks/callback_screen.dart';
 import '../calls/call_history_screen.dart';
 import '../calls/call_recordings_screen.dart';
@@ -416,6 +417,16 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
             badgeColor: delegated ? const Color(0xFF7C3AED) : null,
             routeKey: 'leads',
             screen: const LeadDirectoryScreen(),
+          ),
+        );
+        navItems.add(
+          _NavItem(
+            section: 'CRM & PIPELINE',
+            title: user.hasPermission('leads.view_all') ? 'Customers' : 'My Customers',
+            icon: Icons.verified_user_outlined,
+            activeIcon: Icons.verified_user_rounded,
+            routeKey: 'customers',
+            screen: const CustomerDirectoryScreen(),
           ),
         );
       }

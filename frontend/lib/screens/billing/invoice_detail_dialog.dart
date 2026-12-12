@@ -11,6 +11,7 @@ import '../../models/invoice_model.dart';
 import '../../models/plan_model.dart';
 import '../../models/receipt_voucher_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/billing_provider.dart';
 import '../../providers/company_provider.dart';
 import 'record_payment_dialog.dart';
 import 'receipt_voucher_dialog.dart';
@@ -447,8 +448,16 @@ class _InvoiceDetailDialogState extends State<InvoiceDetailDialog> {
                         GlassSecondaryButton(
                           text: 'Receipt Voucher',
                           icon: Icons.receipt_outlined,
-                          onPressed: () {
-                            final voucher = ReceiptVoucherModel(
+                          onPressed: () async {
+                            final billingP = context.read<BillingProvider>();
+                            if (billingP.receiptVouchers.isEmpty) {
+                              await billingP.fetchReceiptVouchers();
+                            }
+                            if (!context.mounted) return;
+                            final realVoucher = billingP.receiptVouchers
+                                .where((v) => v.invoiceNumber == inv.invoiceNumber)
+                                .firstOrNull;
+                            final voucher = realVoucher ?? ReceiptVoucherModel(
                               id: inv.id,
                               voucherNumber: 'RV-${inv.invoiceNumber.replaceAll("INV-", "")}',
                               date: inv.date,
@@ -459,6 +468,9 @@ class _InvoiceDetailDialogState extends State<InvoiceDetailDialog> {
                               currency: inv.currency.isNotEmpty
                                   ? inv.currency
                                   : (context.read<AuthProvider>().currentUser?.companyCurrency ?? 'INR'),
+                              totalInvoiceAmount: inv.grandTotal,
+                              previouslyPaid: inv.amountPaid,
+                              balanceDue: inv.balanceDue,
                               amountInWordsEn: inv.amountInWordsEn,
                               amountInWordsAr: inv.amountInWordsAr,
                               paymentMethod: inv.paymentMode.isNotEmpty ? inv.paymentMode : 'CASH',

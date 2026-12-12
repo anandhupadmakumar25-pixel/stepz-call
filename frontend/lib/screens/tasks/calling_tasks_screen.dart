@@ -44,6 +44,11 @@ class _CallingTasksScreenState extends State<CallingTasksScreen> {
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    final todayStr =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    _dateFrom = todayStr;
+    _dateTo = todayStr;
     _selectedEmployeeId = widget.initialEmployeeId;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadData();
@@ -434,6 +439,8 @@ class _CallingTasksScreenState extends State<CallingTasksScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   DateRangeFilterBar(
+                    initialPreset: DatePreset.today,
+                    allTimeLast: true,
                     onChanged: (from, to) {
                       setState(() {
                         _dateFrom = from;

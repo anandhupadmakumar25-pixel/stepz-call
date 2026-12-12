@@ -19,6 +19,8 @@ class AddLeadDialog extends StatefulWidget {
 class _AddLeadDialogState extends State<AddLeadDialog> {
   final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
+  final _secondaryPhoneController = TextEditingController();
+  final _businessNameController = TextEditingController();
   final _firstNameController = TextEditingController();
   final _lastNameController = TextEditingController();
   final _emailController = TextEditingController();
@@ -30,6 +32,8 @@ class _AddLeadDialogState extends State<AddLeadDialog> {
   @override
   void dispose() {
     _phoneController.dispose();
+    _secondaryPhoneController.dispose();
+    _businessNameController.dispose();
     _firstNameController.dispose();
     _lastNameController.dispose();
     _emailController.dispose();
@@ -51,6 +55,8 @@ class _AddLeadDialogState extends State<AddLeadDialog> {
     final leadProvider = context.read<LeadProvider>();
     final success = await leadProvider.createLead({
       'raw_phone': _phoneController.text.trim(),
+      'secondary_phone': _secondaryPhoneController.text.trim(),
+      'business_name': _businessNameController.text.trim(),
       'first_name': _firstNameController.text.trim(),
       'last_name': _lastNameController.text.trim(),
       'email': _emailController.text.trim(),
@@ -266,6 +272,47 @@ class _AddLeadDialogState extends State<AddLeadDialog> {
                       return null;
                     },
                   ),
+                  const SizedBox(height: 16),
+
+                  // Contact Number 2 & Business Name (Optional)
+                  if (isMobile) ...[
+                    _buildGlassInput(
+                      controller: _secondaryPhoneController,
+                      label: 'Contact Number 2 (Optional)',
+                      hint: 'Alternate phone number',
+                      prefixIcon: Icons.phone_forwarded_outlined,
+                      keyboardType: TextInputType.phone,
+                    ),
+                    const SizedBox(height: 14),
+                    _buildGlassInput(
+                      controller: _businessNameController,
+                      label: 'Business Name (Optional)',
+                      hint: 'Company / Shop / Organization name',
+                      prefixIcon: Icons.business_outlined,
+                    ),
+                  ] else
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildGlassInput(
+                            controller: _secondaryPhoneController,
+                            label: 'Contact Number 2 (Optional)',
+                            hint: 'Alternate phone number',
+                            prefixIcon: Icons.phone_forwarded_outlined,
+                            keyboardType: TextInputType.phone,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: _buildGlassInput(
+                            controller: _businessNameController,
+                            label: 'Business Name (Optional)',
+                            hint: 'Company / Shop / Organization name',
+                            prefixIcon: Icons.business_outlined,
+                          ),
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: 16),
 
                   // Customer Name Fields (Optional)

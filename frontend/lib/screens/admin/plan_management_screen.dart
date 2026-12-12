@@ -22,7 +22,7 @@ class _PlanManagementScreenState extends State<PlanManagementScreen> {
   final Map<String, String> _availableMenus = {
     'branches': 'Branches & Multi-Office',
     'employees': 'Employee & Role Management',
-    'attendance': 'Stepz Attendance & Geofencing',
+    'attendance': 'Attendance & Geofencing',
     'leave': 'Leave & Holiday Management',
     'payroll': 'HR Payroll & Payslips',
     'delegation': 'Role & Section Delegation',

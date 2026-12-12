@@ -44,7 +44,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
       icon: Icons.people_alt_rounded,
     ),
     'attendance': _ModuleInfo(
-      title: 'Stepz Attendance & Geofencing',
+      title: 'Attendance & Geofencing',
       desc: 'GPS geofenced check-in, multi-branch office radius & field staff visit routes',
       icon: Icons.location_on_rounded,
     ),
@@ -534,12 +534,12 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                           children: [
                             OutlinedButton.icon(
                               onPressed: () {
-                                final credentialsText = '''--- Stepz CRM Tenant Credentials ---
+                                final credentialsText = '''--- Total Desk Tenant Credentials ---
 Company: $companyName
 Admin Email: $adminEmail
 Temporary Password: $tempPassword
 Plan: $planName
-Login URL: https://app.stepzcrm.com
+Login URL: https://totaldesk.app
 ------------------------------------''';
                                 Clipboard.setData(ClipboardData(text: credentialsText));
                                 ScaffoldMessenger.of(context).showSnackBar(
@@ -863,7 +863,7 @@ Login URL: https://app.stepzcrm.com
                     const SizedBox(height: 2),
                     Text(
                       company.subdomain != null && company.subdomain!.isNotEmpty
-                          ? '${company.subdomain}.stepzcrm.com'
+                          ? '${company.subdomain}.totaldesk.app'
                           : 'Tenant Organization Overview',
                       style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF64748B)),
                       maxLines: 1,
@@ -1048,7 +1048,7 @@ Login URL: https://app.stepzcrm.com
               const SizedBox(height: 2),
               Text(
                 company.subdomain != null && company.subdomain!.isNotEmpty
-                    ? '${company.subdomain}.stepzcrm.com • Registered ${company.createdAt.isNotEmpty ? company.createdAt.substring(0, 10) : 'Active'}'
+                    ? '${company.subdomain}.totaldesk.app • Registered ${company.createdAt.isNotEmpty ? company.createdAt.substring(0, 10) : 'Active'}'
                     : 'Tenant Organization Overview & Controls',
                 style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF64748B)),
                 maxLines: 1,
@@ -1373,7 +1373,7 @@ Login URL: https://app.stepzcrm.com
               if (company.subdomain != null && company.subdomain!.isNotEmpty)
                 _buildCopyableInfoItem(
                   label: 'SUBDOMAIN PORTAL',
-                  value: 'https://${company.subdomain}.stepzcrm.com',
+                  value: 'https://${company.subdomain}.totaldesk.app',
                   icon: Icons.link_rounded,
                   isMobile: isMobile,
                 ),
