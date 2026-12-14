@@ -105,6 +105,7 @@ class ReceiptVoucherSerializer(serializers.ModelSerializer):
 class RecordPaymentSerializer(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('0.01'))
     payment_mode = serializers.CharField(max_length=50)  # Cash, Cheque, Bank Transfer, Card
+    payment_date = serializers.DateField(required=False, allow_null=True, default=None)
     payment_reference = serializers.CharField(max_length=100, required=False, allow_blank=True, default='')
     notes = serializers.CharField(required=False, allow_blank=True, default='')
 

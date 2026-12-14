@@ -224,7 +224,7 @@ def _int_to_words_ar(n: int) -> str:
     elif millions == 2:
         parts.append('مليونان')
     elif 3 <= millions <= 10:
-        parts.append(f"{_ONES_AR[millions]} ملايين")
+        parts.append(f"{_three_digits_ar(millions)} ملايين")
     elif millions > 10:
         parts.append(f"{_three_digits_ar(millions)} مليون")
 
@@ -236,7 +236,7 @@ def _int_to_words_ar(n: int) -> str:
     elif thousands == 2:
         parts.append('ألفان')
     elif 3 <= thousands <= 10:
-        parts.append(f"{_ONES_AR[thousands]} آلاف")
+        parts.append(f"{_three_digits_ar(thousands)} آلاف")
     elif thousands > 10:
         parts.append(f"{_three_digits_ar(thousands)} ألف")
 

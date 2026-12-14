@@ -32,6 +32,11 @@ class _InvoiceDetailDialogState extends State<InvoiceDetailDialog> {
   void initState() {
     super.initState();
     _invoice = widget.invoice;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<BillingProvider>().fetchReceiptVouchers(invoiceId: _invoice.id);
+      }
+    });
   }
 
   @override
@@ -393,6 +398,114 @@ class _InvoiceDetailDialogState extends State<InvoiceDetailDialog> {
                             _buildAmountRow('Balance Due', '${PlanModel.getSymbolForCurrency(inv.currency)}${inv.balanceDue.toStringAsFixed(2)}', isBold: true, color: inv.balanceDue > 0 ? const Color(0xFFDC2626) : const Color(0xFF059669)),
                           ],
                         ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Payment History / Installments
+                      Builder(
+                        builder: (ctx) {
+                          final receipts = ctx
+                              .watch<BillingProvider>()
+                              .receiptVouchers
+                              .where((r) => r.invoiceId == inv.id)
+                              .toList();
+                          final sym = PlanModel.getSymbolForCurrency(inv.currency);
+                          return Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(Icons.history_rounded, size: 16, color: Color(0xFF059669)),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'Payment History (${receipts.length})',
+                                      style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                if (receipts.isEmpty)
+                                  Text(
+                                    'No payments recorded for this invoice yet.',
+                                    style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF64748B)),
+                                  )
+                                else
+                                  ...receipts.asMap().entries.map((entry) {
+                                    final idx = receipts.length - entry.key;
+                                    final r = entry.value;
+                                    return Container(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF8FAFC),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    Text(
+                                                      '#$idx • ${r.voucherNumber}',
+                                                      style: GoogleFonts.robotoMono(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)),
+                                                    ),
+                                                    const SizedBox(width: 8),
+                                                    Text(
+                                                      r.date,
+                                                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF2563EB)),
+                                                    ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  '${r.paymentMethod}${r.paymentReference.isNotEmpty ? ' • Ref: ${r.paymentReference}' : ''} • Balance after: $sym${r.balanceDue.toStringAsFixed(2)}',
+                                                  style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          Text(
+                                            '+$sym${r.amount.toStringAsFixed(2)}',
+                                            style: GoogleFonts.robotoMono(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF059669)),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          IconButton(
+                                            tooltip: 'View / Print Receipt PDF',
+                                            visualDensity: VisualDensity.compact,
+                                            icon: const Icon(Icons.receipt_long_rounded, size: 18, color: Color(0xFF059669)),
+                                            onPressed: () => showDialog(
+                                              context: context,
+                                              builder: (_) => ReceiptVoucherDialog(voucher: r),
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'Send Receipt on WhatsApp',
+                                            visualDensity: VisualDensity.compact,
+                                            icon: const Icon(Icons.chat_rounded, size: 17, color: Color(0xFF25D366)),
+                                            onPressed: () => PdfInvoiceService.shareReceiptVoucherToWhatsApp(
+                                              r,
+                                              companyName: compName,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  }),
+                              ],
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),

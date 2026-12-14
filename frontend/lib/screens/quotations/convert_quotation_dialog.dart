@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import '../../core/services/pdf_invoice_service.dart';
+import '../../core/widgets/action_loader.dart';
 import '../../core/widgets/glass/glass_card.dart';
-import '../../core/widgets/glass/gradient_button.dart';
 import '../../core/utils/region_detector.dart';
 import '../../models/product_model.dart';
 import '../../models/plan_model.dart';
 import '../../models/quotation_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/billing_provider.dart';
+import '../../providers/company_provider.dart';
 
 class ConvertQuotationDialog extends StatefulWidget {
   final QuotationModel quotation;
@@ -517,7 +519,7 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
     return raw < 0 ? 0.0 : raw;
   }
 
-  Future<void> _submitConversion({bool useOriginalQuote = false}) async {
+  Future<void> _submitConversion({bool useOriginalQuote = false, bool printAfter = false}) async {
     if (!useOriginalQuote && !(_formKey.currentState?.validate() ?? true)) {
       return;
     }
@@ -571,19 +573,48 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
     }
 
     final invoice = await provider.convertQuotationToInvoice(q.id, overrideData: overrideData);
+    if (!mounted) return;
     setState(() => _isConverting = false);
 
-    if (mounted) {
-      if (invoice != null) {
-        Navigator.of(context).pop(invoice);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(provider.errorMessage ?? 'Failed to convert quotation to bill'),
-            backgroundColor: const Color(0xFFEF4444),
+    if (invoice != null) {
+      final authUser = context.read<AuthProvider>().currentUser;
+      final comp = context.read<CompanyProvider>().activeCompanyDetail;
+      final compName = comp?.name.isNotEmpty == true
+          ? comp!.name
+          : ((authUser?.companyName?.isNotEmpty == true) ? authUser!.companyName! : 'Total Desk');
+      final compPhone = comp?.contactPhone.isNotEmpty == true ? comp!.contactPhone : authUser?.companyPhone;
+      final compEmail = comp?.contactEmail.isNotEmpty == true ? comp!.contactEmail : authUser?.companyEmail;
+      final compAddr = comp?.address.isNotEmpty == true ? comp!.address : authUser?.companyAddress;
+      final compGstin = comp?.gstin.isNotEmpty == true ? comp!.gstin : authUser?.companyGstin;
+      final compWeb = comp?.website.isNotEmpty == true ? comp!.website : authUser?.companyWebsite;
+      final compLogo = comp?.logo.isNotEmpty == true ? comp!.logo : authUser?.companyLogo;
+
+      if (printAfter) {
+        await ActionLoader.run(
+          context,
+          message: 'Generating Invoice PDF...',
+          task: () => PdfInvoiceService.printInvoice(
+            invoice,
+            companyName: compName,
+            companyPhone: compPhone,
+            companyEmail: compEmail,
+            companyAddress: compAddr,
+            companyGstin: compGstin,
+            companyWebsite: compWeb,
+            companyLogo: compLogo,
           ),
         );
       }
+      if (mounted) {
+        Navigator.of(context).pop(invoice);
+      }
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(provider.errorMessage ?? 'Failed to convert quotation to bill'),
+          backgroundColor: const Color(0xFFEF4444),
+        ),
+      );
     }
   }
 
@@ -1281,29 +1312,58 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
                 const SizedBox(height: 16),
 
                 // Action Buttons
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 10,
-                  runSpacing: 8,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    TextButton(
-                      onPressed: _isConverting ? null : () => Navigator.of(context).pop(),
-                      child: Text('Cancel', style: GoogleFonts.inter(color: const Color(0xFF64748B), fontWeight: FontWeight.w600)),
-                    ),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    SizedBox(
+                      height: 40,
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF475569),
+                          side: const BorderSide(color: Color(0xFFCBD5E1)),
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        onPressed: _isConverting ? null : () => Navigator.of(context).pop(),
+                        child: Text('Cancel', style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
-                      icon: const Icon(Icons.history_rounded, size: 16),
-                      label: Text('Convert at Original Estimate (${PlanModel.getSymbolForCurrency(q.currency)}${q.grandTotal.toStringAsFixed(2)})', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600)),
-                      onPressed: _isConverting ? null : () => _submitConversion(useOriginalQuote: true),
                     ),
-                    GradientPrimaryButton(
-                      text: _isConverting ? 'Generating Bill...' : 'Generate Bill at Agreed Price (${PlanModel.getSymbolForCurrency(q.currency)}${_finalGrandTotal.toStringAsFixed(2)})',
-                      icon: Icons.check_circle_rounded,
-                      gradient: const LinearGradient(colors: [Color(0xFF059669), Color(0xFF10B981)]),
-                      onPressed: _isConverting ? null : () => _submitConversion(useOriginalQuote: false),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      height: 40,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF059669),
+                          side: const BorderSide(color: Color(0xFF10B981)),
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        icon: const Icon(Icons.check_circle_outline_rounded, size: 17),
+                        label: Text(
+                          _isConverting ? 'Saving...' : 'Convert & Save',
+                          style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700),
+                        ),
+                        onPressed: _isConverting ? null : () => _submitConversion(useOriginalQuote: false, printAfter: false),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      height: 40,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF059669),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        icon: const Icon(Icons.print_rounded, size: 17),
+                        label: Text(
+                          _isConverting ? 'Generating...' : 'Convert & Print PDF',
+                          style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700),
+                        ),
+                        onPressed: _isConverting ? null : () => _submitConversion(useOriginalQuote: false, printAfter: true),
+                      ),
                     ),
                   ],
                 ),

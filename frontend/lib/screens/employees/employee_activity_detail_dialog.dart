@@ -9,11 +9,18 @@ import '../../core/widgets/app_back_button.dart';
 import '../../core/widgets/glass/app_background.dart';
 import '../../core/widgets/glass/glass_card.dart';
 import '../../core/network/api_client.dart';
+import '../../core/services/pdf_invoice_service.dart';
 import '../../models/attendance_model.dart';
+import '../../models/invoice_model.dart';
 import '../../models/lead_model.dart';
+import '../../models/plan_model.dart';
+import '../../models/quotation_model.dart';
 import '../../models/recording_model.dart';
 import '../../models/call_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/company_provider.dart';
+import '../billing/invoice_detail_dialog.dart';
+import '../quotations/quotation_detail_dialog.dart';
 import '../tasks/calling_tasks_screen.dart';
 import '../tasks/task_detail_execution_screen.dart';
 import '../calls/call_recordings_screen.dart';
@@ -48,6 +55,8 @@ class _EmployeeActivityDetailDialogState extends State<EmployeeActivityDetailDia
   List<CallAttemptModel> _allCalls = [];
   List<LeadModel> _allLeads = [];
   List<AttendanceModel> _allAttendanceRecords = [];
+  List<QuotationModel> _allQuotations = [];
+  List<InvoiceModel> _allInvoices = [];
   List<Map<String, dynamic>> _leaveRequests = [];
   List<Map<String, dynamic>> _leaveTypes = [];
 
@@ -96,11 +105,15 @@ class _EmployeeActivityDetailDialogState extends State<EmployeeActivityDetailDia
       _allLeads.where((l) => _matchesDateStr(l.createdAt)).toList();
   List<AttendanceModel> get _attendanceRecords =>
       _allAttendanceRecords.where((a) => _matchesDateStr(a.date)).toList();
+  List<QuotationModel> get _quotations =>
+      _allQuotations.where((q) => _matchesDateStr(q.date)).toList();
+  List<InvoiceModel> get _invoices =>
+      _allInvoices.where((inv) => _matchesDateStr(inv.date)).toList();
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 7, vsync: this);
     _fetchEmployeeData();
   }
 
@@ -179,6 +192,26 @@ class _EmployeeActivityDetailDialogState extends State<EmployeeActivityDetailDia
         final ltRes = await ApiClient.get('/accounts/leave-types/');
         if (ltRes is List) {
           _leaveTypes = ltRes.whereType<Map<String, dynamic>>().toList();
+        }
+      } catch (_) {}
+
+      // 7. Fetch Quotations & Bills/Invoices created by this employee
+      try {
+        final qRes = await ApiClient.get('/billing/quotations/?created_by=$empId');
+        if (qRes is List) {
+          _allQuotations = qRes
+              .whereType<Map<String, dynamic>>()
+              .map(QuotationModel.fromJson)
+              .toList();
+        }
+      } catch (_) {}
+      try {
+        final invRes = await ApiClient.get('/billing/invoices/?created_by=$empId');
+        if (invRes is List) {
+          _allInvoices = invRes
+              .whereType<Map<String, dynamic>>()
+              .map(InvoiceModel.fromJson)
+              .toList();
         }
       } catch (_) {}
     } catch (e) {
@@ -411,17 +444,40 @@ class _EmployeeActivityDetailDialogState extends State<EmployeeActivityDetailDia
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: const Color(0xFFE2E8F0)),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _buildQuickMetric('Tasks Assigned', '${_tasks.length}', '${_tasks.where((t) => t.status == 'COMPLETED').length} done', Icons.assignment_outlined, const Color(0xFF2563EB)),
-                    _buildDivider(),
-                    _buildQuickMetric('Recordings', '${_recordings.length}', 'uploaded', Icons.mic_rounded, const Color(0xFF8B5CF6)),
-                    _buildDivider(),
-                    _buildQuickMetric('Calls Logged', '${_calls.length}', 'outcomes tracked', Icons.phone_callback_rounded, const Color(0xFF059669)),
-                    _buildDivider(),
-                    _buildQuickMetric('Assigned Leads', '${_leads.length}', 'in pipeline', Icons.people_outline_rounded, const Color(0xFFF59E0B)),
-                  ],
+                child: Builder(
+                  builder: (ctx) {
+                    final sym = ctx.read<AuthProvider>().currentUser?.companyCurrencySymbol ?? '₹';
+                    final totalQuoteVal = _quotations.fold<double>(0.0, (s, q) => s + q.grandTotal);
+                    final totalInvVal = _invoices.fold<double>(0.0, (s, inv) => s + inv.grandTotal);
+                    return SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _buildQuickMetric('Tasks Assigned', '${_tasks.length}', '${_tasks.where((t) => t.status == 'COMPLETED').length} done', Icons.assignment_outlined, const Color(0xFF2563EB)),
+                          const SizedBox(width: 14),
+                          _buildDivider(),
+                          const SizedBox(width: 14),
+                          _buildQuickMetric('Recordings', '${_recordings.length}', 'uploaded', Icons.mic_rounded, const Color(0xFF8B5CF6)),
+                          const SizedBox(width: 14),
+                          _buildDivider(),
+                          const SizedBox(width: 14),
+                          _buildQuickMetric('Calls Logged', '${_calls.length}', 'outcomes tracked', Icons.phone_callback_rounded, const Color(0xFF059669)),
+                          const SizedBox(width: 14),
+                          _buildDivider(),
+                          const SizedBox(width: 14),
+                          _buildQuickMetric('Assigned Leads', '${_leads.length}', 'in pipeline', Icons.people_outline_rounded, const Color(0xFFF59E0B)),
+                          const SizedBox(width: 14),
+                          _buildDivider(),
+                          const SizedBox(width: 14),
+                          _buildQuickMetric('Quotations', '${_quotations.length}', '$sym${totalQuoteVal.toStringAsFixed(0)} quoted', Icons.request_quote_rounded, const Color(0xFF0284C7)),
+                          const SizedBox(width: 14),
+                          _buildDivider(),
+                          const SizedBox(width: 14),
+                          _buildQuickMetric('Bills / Invoices', '${_invoices.length}', '$sym${totalInvVal.toStringAsFixed(0)} billed', Icons.receipt_long_rounded, const Color(0xFF059669)),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ),
               const SizedBox(height: 14),
@@ -517,6 +573,8 @@ class _EmployeeActivityDetailDialogState extends State<EmployeeActivityDetailDia
                   Tab(text: 'Call Logs (${_calls.length})'),
                   Tab(text: 'Assigned Leads (${_leads.length})'),
                   Tab(text: 'Attendance & Leaves (${_attendanceRecords.length})'),
+                  Tab(text: 'Quotations (${_quotations.length})'),
+                  Tab(text: 'Bills & Invoices (${_invoices.length})'),
                 ],
               ),
               const SizedBox(height: 12),
@@ -546,6 +604,8 @@ class _EmployeeActivityDetailDialogState extends State<EmployeeActivityDetailDia
                               _buildCallsTab(),
                               _buildLeadsTab(),
                               _buildAttendanceAndLeavesTab(),
+                              _buildQuotationsTab(),
+                              _buildInvoicesTab(),
                             ],
                           ),
               ),
@@ -1423,6 +1483,199 @@ class _EmployeeActivityDetailDialogState extends State<EmployeeActivityDetailDia
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildQuotationsTab() {
+    if (_quotations.isEmpty) {
+      return _buildEmptyState('No Quotations Created', 'This employee has not created any quotations in the selected period.');
+    }
+    return ListView.separated(
+      itemCount: _quotations.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (ctx, i) {
+        final q = _quotations[i];
+        final sym = PlanModel.getSymbolForCurrency(q.currency);
+        final statusColor = q.status == 'CONVERTED'
+            ? const Color(0xFF059669)
+            : q.status == 'REVIEWED'
+                ? const Color(0xFFD97706)
+                : q.status == 'DRAFT'
+                    ? const Color(0xFF64748B)
+                    : const Color(0xFF2563EB);
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(Icons.request_quote_rounded, size: 18, color: statusColor),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(q.quotationNumber, style: GoogleFonts.robotoMono(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+                          child: Text(q.status, style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w800, color: statusColor)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${q.customerName}${q.customerPhone.isNotEmpty ? ' • ${q.customerPhone}' : ''} • ${q.date}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF64748B)),
+                    ),
+                  ],
+                ),
+              ),
+              Text('$sym${q.grandTotal.toStringAsFixed(2)}', style: GoogleFonts.robotoMono(fontSize: 13.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))),
+              const SizedBox(width: 6),
+              IconButton(
+                tooltip: 'View Quotation',
+                icon: const Icon(Icons.visibility_outlined, size: 18),
+                onPressed: () => showDialog(context: context, builder: (_) => QuotationDetailDialog(quotation: q)),
+              ),
+              IconButton(
+                tooltip: 'Print PDF',
+                icon: const Icon(Icons.print_outlined, size: 18),
+                onPressed: () {
+                  final authUser = context.read<AuthProvider>().currentUser;
+                  final comp = context.read<CompanyProvider>().activeCompanyDetail;
+                  final compName = comp?.name.isNotEmpty == true ? comp!.name : (authUser?.companyName ?? 'Total Desk');
+                  ActionLoader.run(
+                    context,
+                    message: 'Generating Quotation PDF...',
+                    task: () => PdfInvoiceService.printQuotation(
+                      q,
+                      companyName: compName,
+                      companyPhone: comp?.contactPhone.isNotEmpty == true ? comp!.contactPhone : authUser?.companyPhone,
+                      companyEmail: comp?.contactEmail.isNotEmpty == true ? comp!.contactEmail : authUser?.companyEmail,
+                      companyAddress: comp?.address.isNotEmpty == true ? comp!.address : authUser?.companyAddress,
+                      companyGstin: comp?.gstin.isNotEmpty == true ? comp!.gstin : authUser?.companyGstin,
+                      companyWebsite: comp?.website.isNotEmpty == true ? comp!.website : authUser?.companyWebsite,
+                      companyLogo: comp?.logo.isNotEmpty == true ? comp!.logo : authUser?.companyLogo,
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildInvoicesTab() {
+    if (_invoices.isEmpty) {
+      return _buildEmptyState('No Bills / Invoices Created', 'This employee has not created any bills or invoices in the selected period.');
+    }
+    return ListView.separated(
+      itemCount: _invoices.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (ctx, i) {
+        final inv = _invoices[i];
+        final sym = PlanModel.getSymbolForCurrency(inv.currency);
+        final isPaid = inv.paymentStatus == 'PAID';
+        final statusColor = isPaid
+            ? const Color(0xFF059669)
+            : inv.paymentStatus == 'PARTIAL'
+                ? const Color(0xFFD97706)
+                : const Color(0xFFDC2626);
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(Icons.receipt_long_rounded, size: 18, color: statusColor),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(inv.invoiceNumber, style: GoogleFonts.robotoMono(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+                          child: Text(inv.paymentStatus, style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w800, color: statusColor)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${inv.customerName} • ${inv.date} • Paid: $sym${inv.amountPaid.toStringAsFixed(2)} • Due: $sym${inv.balanceDue.toStringAsFixed(2)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF64748B)),
+                    ),
+                  ],
+                ),
+              ),
+              Text('$sym${inv.grandTotal.toStringAsFixed(2)}', style: GoogleFonts.robotoMono(fontSize: 13.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))),
+              const SizedBox(width: 6),
+              IconButton(
+                tooltip: 'View Invoice',
+                icon: const Icon(Icons.visibility_outlined, size: 18),
+                onPressed: () => showDialog(context: context, builder: (_) => InvoiceDetailDialog(invoice: inv)),
+              ),
+              IconButton(
+                tooltip: 'Print PDF',
+                icon: const Icon(Icons.print_outlined, size: 18),
+                onPressed: () {
+                  final authUser = context.read<AuthProvider>().currentUser;
+                  final comp = context.read<CompanyProvider>().activeCompanyDetail;
+                  final compName = comp?.name.isNotEmpty == true ? comp!.name : (authUser?.companyName ?? 'Total Desk');
+                  ActionLoader.run(
+                    context,
+                    message: 'Generating Invoice PDF...',
+                    task: () => PdfInvoiceService.printInvoice(
+                      inv,
+                      companyName: compName,
+                      companyPhone: comp?.contactPhone.isNotEmpty == true ? comp!.contactPhone : authUser?.companyPhone,
+                      companyEmail: comp?.contactEmail.isNotEmpty == true ? comp!.contactEmail : authUser?.companyEmail,
+                      companyAddress: comp?.address.isNotEmpty == true ? comp!.address : authUser?.companyAddress,
+                      companyGstin: comp?.gstin.isNotEmpty == true ? comp!.gstin : authUser?.companyGstin,
+                      companyWebsite: comp?.website.isNotEmpty == true ? comp!.website : authUser?.companyWebsite,
+                      companyLogo: comp?.logo.isNotEmpty == true ? comp!.logo : authUser?.companyLogo,
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

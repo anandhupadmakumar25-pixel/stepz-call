@@ -12,9 +12,11 @@ import '../../models/invoice_model.dart';
 import '../../models/quotation_model.dart';
 import '../../models/receipt_voucher_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/billing_provider.dart';
 import '../../providers/company_provider.dart';
 import '../../providers/lead_provider.dart';
 import '../billing/invoice_detail_dialog.dart';
+import '../billing/receipt_voucher_dialog.dart';
 import '../billing/record_payment_dialog.dart';
 import '../quotations/convert_quotation_dialog.dart';
 import '../quotations/quotation_detail_dialog.dart';
@@ -450,7 +452,33 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen>
                       children: [
                         Text(q.quotationNumber, style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))),
                         const SizedBox(width: 8),
-                        _badge(q.status, q.status == 'CONVERTED' ? const Color(0xFF059669) : const Color(0xFF2563EB)),
+                        PopupMenuButton<String>(
+                          tooltip: 'Change quotation status',
+                          padding: EdgeInsets.zero,
+                          onSelected: (newStatus) async {
+                            if (newStatus == q.status) return;
+                            final updated = await context.read<BillingProvider>().updateQuotation(q.id, {'status': newStatus});
+                            if (updated != null && mounted) {
+                              await _load();
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'DRAFT', child: Text('Draft')),
+                            PopupMenuItem(value: 'REVIEWED', child: Text('Reviewed')),
+                            PopupMenuItem(value: 'SENT', child: Text('Sent')),
+                            PopupMenuItem(value: 'CONVERTED', child: Text('Converted')),
+                          ],
+                          child: _badge(
+                            '${q.status} ▾',
+                            q.status == 'CONVERTED'
+                                ? const Color(0xFF059669)
+                                : q.status == 'REVIEWED'
+                                    ? const Color(0xFFD97706)
+                                    : q.status == 'DRAFT'
+                                        ? const Color(0xFF64748B)
+                                        : const Color(0xFF2563EB),
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 3),
@@ -583,6 +611,25 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen>
                 ),
               ),
               Text('$sym ${r.amount.toStringAsFixed(2)}', style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w800, color: const Color(0xFF059669))),
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: 'View / Print Receipt',
+                icon: const Icon(Icons.print_outlined, size: 19),
+                onPressed: () => showDialog(
+                  context: context,
+                  builder: (_) => ReceiptVoucherDialog(voucher: r),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Send on WhatsApp',
+                icon: const Icon(Icons.chat_rounded, size: 18, color: Color(0xFF25D366)),
+                onPressed: () {
+                  final authUser = context.read<AuthProvider>().currentUser;
+                  final comp = context.read<CompanyProvider>().activeCompanyDetail;
+                  final compName = comp?.name.isNotEmpty == true ? comp!.name : (authUser?.companyName ?? 'Total Desk');
+                  PdfInvoiceService.shareReceiptVoucherToWhatsApp(r, companyName: compName);
+                },
+              ),
             ],
           ),
         );

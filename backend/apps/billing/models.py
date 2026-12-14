@@ -2,6 +2,7 @@ import uuid
 from decimal import Decimal
 from django.db import models
 from django.conf import settings
+from django.utils import timezone
 from apps.core.models import TenantModel
 from apps.billing.utils.number_to_words import amount_to_words_en, amount_to_words_ar
 
@@ -49,6 +50,7 @@ class DocumentTemplate(TenantModel):
 class Quotation(TenantModel):
     STATUS_CHOICES = [
         ('DRAFT', 'Draft'),
+        ('REVIEWED', 'Reviewed'),
         ('PENDING_APPROVAL', 'Pending Approval'),
         ('APPROVED', 'Approved'),
         ('SENT', 'Sent to Customer'),
@@ -287,7 +289,7 @@ class ReceiptVoucher(TenantModel):
     customer_name = models.CharField(max_length=150)
     customer_phone = models.CharField(max_length=32, blank=True)
     customer_email = models.EmailField(blank=True)
-    date = models.DateField(auto_now_add=True)
+    date = models.DateField(default=timezone.localdate)
 
     amount = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
     currency = models.CharField(max_length=10, default='INR')

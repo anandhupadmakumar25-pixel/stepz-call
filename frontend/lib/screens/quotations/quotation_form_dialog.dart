@@ -369,6 +369,9 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
       if (leadP.leads.isEmpty) {
         leadP.fetchLeads();
       }
+      if (leadP.customers.isEmpty) {
+        leadP.fetchCustomers();
+      }
       if (leadP.branches.isEmpty) {
         await leadP.fetchBranches();
       }
@@ -580,6 +583,27 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
       defs['bank_details_text'] = _bankDetailsController.text.trim();
       snap['defaults'] = defs;
     }
+    if (snap['canvas_elements'] is List) {
+      final hasItemCode = _items.any((it) => !it.isSectionTitle && it.itemCodeController.text.trim().isNotEmpty);
+      final liveCols = <String>[
+        'SL No',
+        if (hasItemCode) 'Item Code',
+        'Item Name',
+        ..._customColumns,
+        if (_showQty) 'Qty',
+        if (_showPrice) 'Unit price',
+        if (_showTax) 'Tax %',
+        'Total',
+      ];
+      snap['canvas_elements'] = (snap['canvas_elements'] as List).map((e) {
+        if (e is Map && e['type'] == 'table') {
+          final updatedEl = Map<String, dynamic>.from(e);
+          updatedEl['table_columns'] = liveCols;
+          return updatedEl;
+        }
+        return e;
+      }).toList();
+    }
     return snap;
   }
 
@@ -590,8 +614,30 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     setState(() {});
   }
 
+  void _selectCustomer(CustomerModel picked) {
+    setState(() {
+      _selectedCustomerId = picked.id;
+      _selectedLead = null;
+      _nameController.text = picked.businessName.isNotEmpty ? picked.businessName : picked.name;
+      _contactPersonController.text = picked.name;
+      _phoneController.text = picked.phone;
+      if (picked.email.isNotEmpty) _emailController.text = picked.email;
+      final addr = picked.address.isNotEmpty
+          ? picked.address
+          : [picked.city, picked.state].where((s) => s.isNotEmpty).join(', ');
+      if (addr.isNotEmpty) _addressController.text = addr;
+      if (picked.city.isNotEmpty) _locationController.text = picked.city;
+      if (picked.gstinTrn.isNotEmpty) _crNumberController.text = picked.gstinTrn;
+      if (picked.clientCode.isNotEmpty) _clientCodeController.text = picked.clientCode;
+      if (picked.branchId != null && picked.branchId!.isNotEmpty) {
+        _selectedBranchId = picked.branchId;
+      }
+    });
+  }
+
   void _selectLead(LeadModel lead) {
     setState(() {
+      _selectedCustomerId = null;
       _selectedLead = lead;
       _nameController.text = lead.fullName;
       _phoneController.text = lead.phoneNumber;
@@ -1451,9 +1497,9 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
           el.tableColumns = [
             'SL No',
             if (hasItemCode || hadCode) 'Item Code',
-            if (_showQty) 'Qty',
             'Item Name',
             ..._customColumns,
+            if (_showQty) 'Qty',
             if (_showPrice) 'Unit price',
             if (_showTax) 'Tax %',
             'Total',
@@ -2077,7 +2123,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                         ),
                         const SizedBox(height: 10),
 
-                        // Row 2: Contact Person, Location, Email
+                        // Row 2: Contact Person, Location, Email, Customer TRN
                         Row(
                           children: [
                             Expanded(
@@ -2104,6 +2150,15 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                 label: 'Email',
                                 controller: _emailController,
                                 icon: Icons.email_outlined,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: _buildInput(
+                                label: 'Customer TRN / Tax ID',
+                                controller: _crNumberController,
+                                icon: Icons.badge_outlined,
                               ),
                             ),
                           ],
@@ -3532,6 +3587,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
       item.itemCodeController.text = cleanId.length >= 6 ? 'ITM-${cleanId.substring(0, 6)}' : 'ITM-$cleanId';
     }
     item.descriptionController.text = p.name;
+    item.itemDescriptionController.text = p.description;
     item.rateController.text = p.unitPrice.toStringAsFixed(2);
     item.taxController.text = p.taxPercent.toStringAsFixed(0);
     _onItemValuesChanged(item);
@@ -3695,6 +3751,12 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
   }
 
   Widget _buildLeadSearchAutocomplete(List<LeadModel> leads) {
+    final customers = context.watch<LeadProvider>().customers;
+    final allOptions = <_CustomerOrLeadOption>[
+      ...customers.map((c) => _CustomerOrLeadOption.customer(c)),
+      ...leads.map((l) => _CustomerOrLeadOption.lead(l)),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -3703,38 +3765,58 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
             const Icon(Icons.person_search_rounded, size: 16, color: Color(0xFF2563EB)),
             const SizedBox(width: 6),
             Text(
-              'Search Leads by Name or Phone (Tap to auto-fill details):',
+              'Search Customer or Lead by Name, Business, or Phone (Tap to auto-fill):',
               style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
             ),
           ],
         ),
         const SizedBox(height: 6),
-        Autocomplete<LeadModel>(
+        Autocomplete<_CustomerOrLeadOption>(
           optionsBuilder: (TextEditingValue textVal) {
             final query = textVal.text.trim().toLowerCase();
             if (query.isEmpty) {
-              return leads.take(8);
+              return [
+                ...customers.take(5).map((c) => _CustomerOrLeadOption.customer(c)),
+                ...leads.take(5).map((l) => _CustomerOrLeadOption.lead(l)),
+              ];
             }
-            return leads.where((lead) {
+            return allOptions.where((opt) {
+              if (opt.customer != null) {
+                final c = opt.customer!;
+                return c.name.toLowerCase().contains(query) ||
+                    c.businessName.toLowerCase().contains(query) ||
+                    c.phone.toLowerCase().contains(query) ||
+                    c.secondaryPhone.toLowerCase().contains(query) ||
+                    c.city.toLowerCase().contains(query) ||
+                    c.gstinTrn.toLowerCase().contains(query);
+              }
+              final lead = opt.lead!;
               final nameMatch = lead.fullName.toLowerCase().contains(query) ||
                   lead.firstName.toLowerCase().contains(query) ||
-                  lead.lastName.toLowerCase().contains(query);
-              final phoneMatch = lead.phoneNumber.contains(query) ||
-                  lead.rawPhone.contains(query) ||
-                  lead.normalizedPhone.contains(query);
+                  lead.lastName.toLowerCase().contains(query) ||
+                  lead.businessName.toLowerCase().contains(query);
+              final phoneMatch = lead.phoneNumber.toLowerCase().contains(query) ||
+                  lead.rawPhone.toLowerCase().contains(query) ||
+                  lead.normalizedPhone.toLowerCase().contains(query);
               final cityMatch = lead.city.toLowerCase().contains(query);
               return nameMatch || phoneMatch || cityMatch;
             });
           },
-          displayStringForOption: (LeadModel lead) => '${lead.fullName} (${lead.phoneNumber})',
-          onSelected: (LeadModel selection) => _selectLead(selection),
+          displayStringForOption: (_CustomerOrLeadOption opt) => opt.displayLabel,
+          onSelected: (_CustomerOrLeadOption selection) {
+            if (selection.customer != null) {
+              _selectCustomer(selection.customer!);
+            } else if (selection.lead != null) {
+              _selectLead(selection.lead!);
+            }
+          },
           fieldViewBuilder: (context, searchController, focusNode, onFieldSubmitted) {
             return TextField(
               controller: searchController,
               focusNode: focusNode,
               style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF0F172A), fontWeight: FontWeight.w500),
               decoration: InputDecoration(
-                hintText: 'Search lead by name, phone number, or city to auto-fill...',
+                hintText: 'Search customer or lead by name, business, phone, or city...',
                 hintStyle: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF94A3B8)),
                 prefixIcon: const Icon(Icons.search_rounded, size: 18, color: Color(0xFF2563EB)),
                 suffixIcon: searchController.text.isNotEmpty
@@ -3783,7 +3865,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                       ? Padding(
                           padding: const EdgeInsets.all(14),
                           child: Text(
-                            'No leads found matching query',
+                            'No customers or leads found matching query',
                             style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF94A3B8)),
                           ),
                         )
@@ -3793,23 +3875,38 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                           itemCount: options.length,
                           separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
                           itemBuilder: (context, i) {
-                            final lead = options.elementAt(i);
+                            final opt = options.elementAt(i);
+                            final isCust = opt.customer != null;
+                            final titleText = isCust
+                                ? (opt.customer!.businessName.isNotEmpty ? opt.customer!.businessName : opt.customer!.name)
+                                : opt.lead!.fullName;
+                            final subtitleText = isCust
+                                ? [
+                                    if (opt.customer!.businessName.isNotEmpty) opt.customer!.name,
+                                    opt.customer!.phone,
+                                    if (opt.customer!.city.isNotEmpty) opt.customer!.city,
+                                  ].join(' • ')
+                                : '${opt.lead!.phoneNumber}${opt.lead!.city.isNotEmpty ? ' • ${opt.lead!.city}' : ''}';
+                            final badgeText = isCust ? 'CUSTOMER' : 'LEAD · ${opt.lead!.status}';
+                            final badgeColor = isCust ? const Color(0xFF059669) : const Color(0xFF1D4ED8);
+                            final badgeBg = isCust ? const Color(0xFFD1FAE5) : const Color(0xFFEFF6FF);
+
                             return ListTile(
                               dense: true,
                               visualDensity: VisualDensity.compact,
                               leading: CircleAvatar(
                                 radius: 16,
-                                backgroundColor: const Color(0xFF2563EB).withValues(alpha: 0.1),
+                                backgroundColor: badgeColor.withValues(alpha: 0.12),
                                 child: Text(
-                                  lead.fullName.isNotEmpty ? lead.fullName[0].toUpperCase() : 'L',
-                                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
+                                  titleText.isNotEmpty ? titleText[0].toUpperCase() : (isCust ? 'C' : 'L'),
+                                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: badgeColor),
                                 ),
                               ),
                               title: Row(
                                 children: [
                                   Flexible(
                                     child: Text(
-                                      lead.fullName,
+                                      titleText,
                                       style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
@@ -3819,23 +3916,22 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFFEFF6FF),
+                                      color: badgeBg,
                                       borderRadius: BorderRadius.circular(4),
-                                      border: Border.all(color: const Color(0xFFBFDBFE)),
                                     ),
                                     child: Text(
-                                      lead.status,
-                                      style: GoogleFonts.inter(fontSize: 9, fontWeight: FontWeight.w700, color: const Color(0xFF1D4ED8)),
+                                      badgeText,
+                                      style: GoogleFonts.inter(fontSize: 9, fontWeight: FontWeight.w700, color: badgeColor),
                                     ),
                                   ),
                                 ],
                               ),
                               subtitle: Text(
-                                '${lead.phoneNumber}${lead.city.isNotEmpty ? ' • ${lead.city}' : ''}',
+                                subtitleText,
                                 style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
                               ),
                               trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 12, color: Color(0xFF94A3B8)),
-                              onTap: () => onSelected(lead),
+                              onTap: () => onSelected(opt),
                             );
                           },
                         ),
@@ -4077,25 +4173,224 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
         const double a4H = 842.0;
         final scale = ((constraints.maxWidth - 20) / a4W).clamp(0.35, 1.0);
 
-        // Wrap-content table height & dynamic shift for elements below the table
         final tableEl = layout.canvasElements.where((e) => e.type == 'table').firstOrNull;
         final activeRows = _items.where((it) => !it.isSectionTitle).toList();
-        double deltaY = 0.0;
-        if (tableEl != null) {
-          final double actualTableH = 22.0 + (activeRows.isEmpty ? 1 : activeRows.length) * 20.0 + 20.0;
-          deltaY = actualTableH - tableEl.h;
+
+        Widget buildCanvasWidget(CanvasElement el, {double? topOverride}) {
+          Widget child;
+          if (el.type == 'line') {
+            child = Center(
+              child: Container(
+                width: double.infinity,
+                height: (el.borderWidth * scale).clamp(1.0, 2.5),
+                color: hex(el.colorHex, fallback: const Color(0xFF0F172A)),
+              ),
+            );
+          } else if (el.type == 'box') {
+            child = Container(
+              decoration: BoxDecoration(
+                color: hex(el.bgColorHex),
+                border: el.borderWidth > 0
+                    ? Border.all(
+                        color: hex(el.borderColorHex, fallback: const Color(0xFF334155)),
+                        width: el.borderWidth,
+                      )
+                    : null,
+              ),
+            );
+          } else if (el.type == 'image') {
+            final src = el.imageSource == '{{branch_logo}}'
+                ? effectiveLogo
+                : (el.imageSource.isNotEmpty ? el.imageSource : effectiveLogo);
+            child = src.isNotEmpty ? _buildPreviewLogo(src) : const SizedBox.shrink();
+          } else {
+            final align = el.align == 'center'
+                ? TextAlign.center
+                : (el.align == 'right' ? TextAlign.right : TextAlign.left);
+            child = Text(
+              resolveTags(el.text),
+              textAlign: align,
+              style: GoogleFonts.inter(
+                fontSize: (el.fontSize * scale).clamp(5.0, 24.0),
+                fontWeight: el.bold ? FontWeight.w700 : FontWeight.w400,
+                fontStyle: el.italic ? FontStyle.italic : FontStyle.normal,
+                color: hex(el.colorHex, fallback: const Color(0xFF0F172A)),
+              ),
+            );
+          }
+          return Positioned(
+            left: el.x * scale,
+            top: (topOverride ?? el.y) * scale,
+            width: el.w * scale,
+            height: (el.h * scale).clamp(el.type == 'line' ? 8.0 : 12.0, a4H * 3 * scale),
+            child: child,
+          );
         }
 
-        double maxBottom = a4H;
-        for (final el in layout.canvasElements) {
-          final isBelowTable = tableEl != null && el.id != tableEl.id && el.y >= (tableEl.y + tableEl.h - 12);
-          final effY = isBelowTable ? (el.y + deltaY).clamp(0.0, 4000.0) : el.y;
-          final effH = (el.type == 'table' && tableEl != null)
-              ? (22.0 + (activeRows.isEmpty ? 1 : activeRows.length) * 20.0 + 20.0)
-              : el.h;
-          if (effY + effH + 24 > maxBottom) {
-            maxBottom = effY + effH + 24;
-          }
+        if (tableEl == null) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(10),
+            child: Center(
+              child: Container(
+                width: a4W * scale,
+                height: a4H * scale,
+                color: Colors.white,
+                child: Stack(children: layout.canvasElements.map((el) => buildCanvasWidget(el)).toList()),
+              ),
+            ),
+          );
+        }
+
+        final aboveElements = layout.canvasElements
+            .where((e) => e.id != tableEl.id && e.y < (tableEl.y + tableEl.h - 12))
+            .toList();
+        final belowElements = layout.canvasElements
+            .where((e) => e.id != tableEl.id && e.y >= (tableEl.y + tableEl.h - 12))
+            .toList();
+
+        final hasItemCode = activeRows.any((r) => r.itemCodeController.text.trim().isNotEmpty) ||
+            tableEl.tableColumns.any((c) => c.toLowerCase().contains('code'));
+        final List<String> cols = [
+          'SL No',
+          if (hasItemCode) 'Item Code',
+          'Item Name',
+          ..._customColumns,
+          if (_showQty) 'Qty',
+          if (_showPrice) 'Unit price',
+          if (_showTax) 'Tax %',
+          'Total',
+        ];
+        final headerBg = hex(tableEl.bgColorHex, fallback: const Color(0xFFCBD5E1));
+        final textCol = hex(tableEl.colorHex, fallback: const Color(0xFF0F172A));
+
+        final tableWidget = Padding(
+          padding: EdgeInsets.only(
+            left: (tableEl.x * scale).clamp(0.0, a4W * scale),
+            right: ((a4W - tableEl.x - tableEl.w).clamp(0.0, a4W)) * scale,
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border.all(color: const Color(0xFF475569), width: 0.6),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  color: headerBg,
+                  child: Row(
+                    children: cols
+                        .map((c) => Expanded(
+                              flex: colFlex(c),
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 4.0 * scale,
+                                  vertical: 3.0 * scale,
+                                ),
+                                child: Text(
+                                  c,
+                                  textAlign: TextAlign.left,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.inter(
+                                    fontSize: (7.5 * scale).clamp(5.0, 10.0),
+                                    fontWeight: FontWeight.w700,
+                                    color: textCol,
+                                  ),
+                                ),
+                              ),
+                            ))
+                        .toList(),
+                  ),
+                ),
+                ...activeRows.asMap().entries.map((entry) => Container(
+                      decoration: const BoxDecoration(
+                        border: Border(top: BorderSide(color: Color(0xFFCBD5E1), width: 0.5)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: cols.map((c) {
+                          final lc = c.toLowerCase().trim();
+                          final isItemNameCol = lc.contains('item name') || lc == 'description';
+                          final subDesc = isItemNameCol ? entry.value.itemDescriptionController.text.trim() : '';
+                          return Expanded(
+                            flex: colFlex(c),
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 4.0 * scale,
+                                vertical: 3.0 * scale,
+                              ),
+                              child: isItemNameCol && subDesc.isNotEmpty
+                                  ? Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          cellFor(entry.value, c, entry.key),
+                                          textAlign: TextAlign.left,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.inter(
+                                            fontSize: (7.0 * scale).clamp(5.0, 10.0),
+                                            fontWeight: FontWeight.w700,
+                                            color: const Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 1),
+                                        Text(
+                                          subDesc,
+                                          textAlign: TextAlign.left,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.inter(
+                                            fontSize: (5.6 * scale).clamp(4.2, 8.0),
+                                            fontWeight: FontWeight.w300,
+                                            color: const Color(0xFF64748B),
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : Text(
+                                      cellFor(entry.value, c, entry.key),
+                                      textAlign: TextAlign.left,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.inter(
+                                        fontSize: (7.0 * scale).clamp(5.0, 10.0),
+                                        fontWeight: isItemNameCol ? FontWeight.w700 : FontWeight.w400,
+                                      ),
+                                    ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    )),
+                Container(
+                  decoration: BoxDecoration(
+                    color: headerBg,
+                    border: const Border(top: BorderSide(color: Color(0xFF475569), width: 0.6)),
+                  ),
+                  padding: EdgeInsets.symmetric(vertical: 2.5 * scale, horizontal: 4 * scale),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('TOTAL', style: GoogleFonts.inter(fontSize: (7.5 * scale).clamp(5.0, 10.0), fontWeight: FontWeight.w700, color: textCol)),
+                      Text('${tags['currency'] ?? ''} ${tags['grand_total'] ?? '0.00'}',
+                          style: GoogleFonts.inter(fontSize: (7.5 * scale).clamp(5.0, 10.0), fontWeight: FontWeight.w700, color: textCol)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        double minBelowY = tableEl.y + tableEl.h;
+        double belowHeight = 0.0;
+        if (belowElements.isNotEmpty) {
+          minBelowY = belowElements.map((e) => e.y).reduce((a, b) => a < b ? a : b);
+          belowHeight = belowElements
+              .map((e) => (e.y - minBelowY) + e.h)
+              .reduce((a, b) => a > b ? a : b) + 16.0;
         }
 
         return SingleChildScrollView(
@@ -4103,7 +4398,6 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
           child: Center(
             child: Container(
               width: a4W * scale,
-              height: maxBottom * scale,
               decoration: BoxDecoration(
                 color: Colors.white,
                 boxShadow: [
@@ -4114,186 +4408,32 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                   ),
                 ],
               ),
-              child: Stack(
-                children: layout.canvasElements.map((el) {
-                  final isBelowTable = tableEl != null && el.id != tableEl.id && el.y >= (tableEl.y + tableEl.h - 12);
-                  final double effY = isBelowTable ? (el.y + deltaY).clamp(0.0, 4000.0) : el.y;
-                  Widget child;
-                  if (el.type == 'line') {
-                    child = Center(
-                      child: Container(
-                        width: double.infinity,
-                        height: (el.borderWidth * scale).clamp(1.0, 2.5),
-                        color: hex(el.colorHex, fallback: const Color(0xFF0F172A)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (aboveElements.isNotEmpty)
+                    SizedBox(
+                      width: a4W * scale,
+                      height: tableEl.y.clamp(20.0, 780.0) * scale,
+                      child: Stack(
+                        children: aboveElements.map((el) => buildCanvasWidget(el)).toList(),
                       ),
-                    );
-                  } else if (el.type == 'box') {
-                    child = Container(
-                      decoration: BoxDecoration(
-                        color: hex(el.bgColorHex),
-                        border: el.borderWidth > 0
-                            ? Border.all(
-                                color: hex(el.borderColorHex, fallback: const Color(0xFF334155)),
-                                width: el.borderWidth,
-                              )
-                            : null,
+                    ),
+                  tableWidget,
+                  if (belowElements.isNotEmpty) ...[
+                    SizedBox(height: 10 * scale),
+                    SizedBox(
+                      width: a4W * scale,
+                      height: belowHeight.clamp(20.0, 900.0) * scale,
+                      child: Stack(
+                        children: belowElements
+                            .map((el) => buildCanvasWidget(el, topOverride: (el.y - minBelowY).clamp(0.0, 880.0)))
+                            .toList(),
                       ),
-                    );
-                  } else if (el.type == 'image') {
-                    final src = el.imageSource == '{{branch_logo}}'
-                        ? effectiveLogo
-                        : (el.imageSource.isNotEmpty ? el.imageSource : effectiveLogo);
-                    child = src.isNotEmpty ? _buildPreviewLogo(src) : const SizedBox.shrink();
-                  } else if (el.type == 'table') {
-                    final hasItemCode = activeRows.any((r) => r.itemCodeController.text.trim().isNotEmpty) ||
-                        el.tableColumns.any((c) => c.toLowerCase().contains('code'));
-                    final List<String> cols = [
-                      'SL No',
-                      if (hasItemCode) 'Item Code',
-                      if (_showQty) 'Qty',
-                      'Item Name',
-                      ..._customColumns,
-                      if (_showPrice) 'Unit price',
-                      if (_showTax) 'Tax %',
-                      'Total',
-                    ];
-                    final headerBg = hex(el.bgColorHex, fallback: const Color(0xFFCBD5E1));
-                    final textCol = hex(el.colorHex, fallback: const Color(0xFF0F172A));
-                    child = Container(
-                      decoration: BoxDecoration(
-                        border: Border.all(color: const Color(0xFF475569), width: 0.6),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            color: headerBg,
-                            child: Row(
-                              children: cols
-                                  .map((c) => Expanded(
-                                        flex: colFlex(c),
-                                        child: Padding(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: 4.0 * scale,
-                                            vertical: 3.0 * scale,
-                                          ),
-                                          child: Text(
-                                            c,
-                                            textAlign: TextAlign.left,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: GoogleFonts.inter(
-                                              fontSize: (7.5 * scale).clamp(5.0, 10.0),
-                                              fontWeight: FontWeight.w700,
-                                              color: textCol,
-                                            ),
-                                          ),
-                                        ),
-                                      ))
-                                  .toList(),
-                            ),
-                          ),
-                          ...activeRows.asMap().entries.map((entry) => Container(
-                                decoration: const BoxDecoration(
-                                  border: Border(top: BorderSide(color: Color(0xFFCBD5E1), width: 0.5)),
-                                ),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: cols.map((c) {
-                                    final lc = c.toLowerCase().trim();
-                                    final isItemNameCol = lc.contains('item name') || lc == 'description';
-                                    final subDesc = isItemNameCol ? entry.value.itemDescriptionController.text.trim() : '';
-                                    return Expanded(
-                                      flex: colFlex(c),
-                                      child: Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: 4.0 * scale,
-                                          vertical: 3.0 * scale,
-                                        ),
-                                        child: isItemNameCol && subDesc.isNotEmpty
-                                            ? Column(
-                                                crossAxisAlignment: CrossAxisAlignment.start,
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Text(
-                                                    cellFor(entry.value, c, entry.key),
-                                                    textAlign: TextAlign.left,
-                                                    maxLines: 2,
-                                                    overflow: TextOverflow.ellipsis,
-                                                    style: GoogleFonts.inter(
-                                                      fontSize: (7.0 * scale).clamp(5.0, 10.0),
-                                                      fontWeight: FontWeight.w600,
-                                                    ),
-                                                  ),
-                                                  Text(
-                                                    subDesc,
-                                                    textAlign: TextAlign.left,
-                                                    maxLines: 2,
-                                                    overflow: TextOverflow.ellipsis,
-                                                    style: GoogleFonts.inter(
-                                                      fontSize: (6.0 * scale).clamp(4.5, 8.5),
-                                                      color: const Color(0xFF64748B),
-                                                    ),
-                                                  ),
-                                                ],
-                                              )
-                                            : Text(
-                                                cellFor(entry.value, c, entry.key),
-                                                textAlign: TextAlign.left,
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: GoogleFonts.inter(
-                                                  fontSize: (7.0 * scale).clamp(5.0, 10.0),
-                                                ),
-                                              ),
-                                      ),
-                                    );
-                                  }).toList(),
-                                ),
-                              )),
-                          Container(
-                            decoration: BoxDecoration(
-                              color: headerBg,
-                              border: const Border(top: BorderSide(color: Color(0xFF475569), width: 0.6)),
-                            ),
-                            padding: EdgeInsets.symmetric(vertical: 2.5 * scale, horizontal: 4 * scale),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text('TOTAL', style: GoogleFonts.inter(fontSize: (7.5 * scale).clamp(5.0, 10.0), fontWeight: FontWeight.w700, color: textCol)),
-                                Text('${tags['currency'] ?? ''} ${tags['grand_total'] ?? '0.00'}',
-                                    style: GoogleFonts.inter(fontSize: (7.5 * scale).clamp(5.0, 10.0), fontWeight: FontWeight.w700, color: textCol)),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  } else {
-                    final align = el.align == 'center'
-                        ? TextAlign.center
-                        : (el.align == 'right' ? TextAlign.right : TextAlign.left);
-                    child = Text(
-                      resolveTags(el.text),
-                      textAlign: align,
-                      style: GoogleFonts.inter(
-                        fontSize: (el.fontSize * scale).clamp(5.0, 24.0),
-                        fontWeight: el.bold ? FontWeight.w700 : FontWeight.w400,
-                        fontStyle: el.italic ? FontStyle.italic : FontStyle.normal,
-                        color: hex(el.colorHex, fallback: const Color(0xFF0F172A)),
-                      ),
-                    );
-                  }
-                  return Positioned(
-                    left: el.x * scale,
-                    top: effY * scale,
-                    width: el.w * scale,
-                    height: el.type == 'table'
-                        ? null
-                        : (el.h * scale).clamp(el.type == 'line' ? 8.0 : 12.0, maxBottom * scale),
-                    child: child,
-                  );
-                }).toList(),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -4568,6 +4708,8 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                             Text([if (phone.isNotEmpty) phone, if (city.isNotEmpty) city].join(' · '), style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF475569))),
                                           if (_addressController.text.trim().isNotEmpty)
                                             Text(_addressController.text.trim(), style: GoogleFonts.inter(fontSize: 9, color: const Color(0xFF64748B))),
+                                          if (_crNumberController.text.trim().isNotEmpty)
+                                            Text('TRN / Tax ID: ${_crNumberController.text.trim()}', style: GoogleFonts.inter(fontSize: 9, fontWeight: FontWeight.w600, color: const Color(0xFF475569))),
                                         ],
                                       ),
                                     ),
@@ -4669,13 +4811,16 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                           child: Column(
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
-                                              Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: GoogleFonts.inter(fontSize: 9.0, fontWeight: FontWeight.w600, color: const Color(0xFF0F172A))),
+                                              Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: GoogleFonts.inter(fontSize: 9.0, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A))),
                                               if (item.itemDescriptionController.text.trim().isNotEmpty)
-                                                Text(
-                                                  item.itemDescriptionController.text.trim(),
-                                                  maxLines: 2,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: GoogleFonts.inter(fontSize: 8.0, color: const Color(0xFF64748B)),
+                                                Padding(
+                                                  padding: const EdgeInsets.only(top: 1.5),
+                                                  child: Text(
+                                                    item.itemDescriptionController.text.trim(),
+                                                    maxLines: 2,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: GoogleFonts.inter(fontSize: 7.5, fontWeight: FontWeight.w300, color: const Color(0xFF64748B)),
+                                                  ),
                                                 ),
                                             ],
                                           ),
@@ -4821,5 +4966,28 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
         ],
       ),
     );
+  }
+}
+
+class _CustomerOrLeadOption {
+  final CustomerModel? customer;
+  final LeadModel? lead;
+
+  const _CustomerOrLeadOption._({this.customer, this.lead});
+
+  factory _CustomerOrLeadOption.customer(CustomerModel c) =>
+      _CustomerOrLeadOption._(customer: c);
+
+  factory _CustomerOrLeadOption.lead(LeadModel l) =>
+      _CustomerOrLeadOption._(lead: l);
+
+  String get displayLabel {
+    if (customer != null) {
+      final title = customer!.businessName.isNotEmpty
+          ? customer!.businessName
+          : customer!.name;
+      return '$title (${customer!.phone})';
+    }
+    return '${lead!.fullName} (${lead!.phoneNumber})';
   }
 }

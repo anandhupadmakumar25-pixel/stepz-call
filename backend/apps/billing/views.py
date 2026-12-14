@@ -220,6 +220,9 @@ class QuotationListCreateView(views.APIView):
         lead_id = request.query_params.get('lead_id') or request.query_params.get('lead')
         if lead_id:
             qs = qs.filter(lead_id=lead_id)
+        created_by_id = request.query_params.get('created_by')
+        if created_by_id and user.role != 'EMPLOYEE':
+            qs = qs.filter(created_by_id=created_by_id)
         stat = request.query_params.get('status')
         if stat and stat != 'ALL':
             qs = qs.filter(status=stat)
@@ -275,6 +278,7 @@ class QuotationListCreateView(views.APIView):
                         if it.get('row_type') == 'SECTION_TITLE':
                             continue
                         p_name = (it.get('description') or it.get('name') or '').strip()
+                        p_desc = (it.get('item_description') or '').strip()
                         p_code = (it.get('item_code') or it.get('code') or '').strip()
                         rate = it.get('unit_price') or it.get('rate')
                         tax = it.get('tax_percent') or 18.0
@@ -285,6 +289,8 @@ class QuotationListCreateView(views.APIView):
                                     'tax_percent': tax,
                                     'is_active': True,
                                 }
+                                if p_desc:
+                                    defaults['description'] = p_desc
                                 if p_code:
                                     defaults['item_code'] = p_code
                                 Product.objects.update_or_create(
@@ -305,7 +311,7 @@ class QuotationDetailView(views.APIView):
             return [require_permission('quotations.view')()]
         if self.request.method == 'DELETE':
             return [require_permission('quotations.delete')()]
-        return [require_permission('quotations.edit')()]
+        return [require_any_permission('quotations.edit', 'quotations.create')()]
 
     def get(self, request, pk):
         user = request.user
@@ -349,14 +355,25 @@ class QuotationDetailView(views.APIView):
         if serializer.is_valid():
             updated_quote = serializer.save()
             prof = getattr(request.user, 'employee_profile', None)
-            if request.user.role != 'COMPANY_ADMIN' and prof and prof.require_quotation_approval:
-                if updated_quote.status != 'CONVERTED':
-                    updated_quote.status = 'PENDING_APPROVAL'
-                    updated_quote.rejection_reason = ''
-                    updated_quote.approved_by = None
-                    updated_quote.approved_at = None
-                    updated_quote.save(update_fields=['status', 'rejection_reason', 'approved_by', 'approved_at'])
-                    _notify_quotation_approval(updated_quote, request.user)
+            if (
+                ('items' in data or 'grand_total' in data)
+                and request.user.role != 'COMPANY_ADMIN'
+                and prof
+                and prof.require_quotation_approval
+                and updated_quote.status != 'CONVERTED'
+            ):
+                updated_quote.status = 'PENDING_APPROVAL'
+                updated_quote.rejection_reason = ''
+                updated_quote.approved_by = None
+                updated_quote.approved_at = None
+                updated_quote.save(update_fields=['status', 'rejection_reason', 'approved_by', 'approved_at'])
+                _notify_quotation_approval(updated_quote, request.user)
+            if updated_quote.status == 'CONVERTED' and updated_quote.lead:
+                from apps.leads.customer_service import convert_lead_to_customer
+                cust = convert_lead_to_customer(updated_quote.lead, converted_by=request.user)
+                if cust and not updated_quote.customer_id:
+                    updated_quote.customer = cust
+                    updated_quote.save(update_fields=['customer'])
             return Response(QuotationSerializer(updated_quote).data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -441,6 +458,21 @@ class QuotationConvertToInvoiceView(views.APIView):
                     company=target_company, doc_type='INVOICE', is_default=True, is_active=True
                 ).first()
 
+            inv_snapshot = {}
+            if default_inv_tpl and isinstance(default_inv_tpl.layout_json, dict):
+                inv_snapshot = dict(default_inv_tpl.layout_json)
+            elif isinstance(quote.template_snapshot, dict) and quote.template_snapshot:
+                import copy
+                inv_snapshot = copy.deepcopy(quote.template_snapshot)
+                inv_snapshot['title_override'] = 'TAX INVOICE'
+                if isinstance(inv_snapshot.get('canvas_elements'), list):
+                    for el in inv_snapshot['canvas_elements']:
+                        if isinstance(el, dict) and el.get('type') == 'text':
+                            txt = str(el.get('text') or '')
+                            if txt.strip().upper() in ('QUOTATION', 'SALES QUOTATION', 'ESTIMATE'):
+                                el['text'] = 'TAX INVOICE'
+                            el['text'] = str(el.get('text') or '').replace('Quote No.', 'Invoice No.').replace('Quote Date', 'Invoice Date')
+
             invoice = Invoice.objects.create(
                 company=target_company,
                 quotation=quote,
@@ -453,7 +485,7 @@ class QuotationConvertToInvoiceView(views.APIView):
                 customer_email=quote.customer_email,
                 customer_address=quote.customer_address,
                 client_code=quote.client_code,
-                sales_rep_name=quote.sales_rep_name,
+                sales_rep_name=quote.salesRepName if hasattr(quote, 'salesRepName') else quote.sales_rep_name,
                 incoterms=quote.incoterms,
                 location=quote.location,
                 contact_person=quote.contact_person,
@@ -474,7 +506,7 @@ class QuotationConvertToInvoiceView(views.APIView):
                 notes=notes,
                 terms_and_conditions=quote.terms_and_conditions,
                 template=default_inv_tpl,
-                template_snapshot=default_inv_tpl.layout_json if default_inv_tpl else {},
+                template_snapshot=inv_snapshot,
             )
             quote.status = 'CONVERTED'
             quote.save(update_fields=['status'])
@@ -595,6 +627,9 @@ class InvoiceListCreateView(views.APIView):
         lead_id = request.query_params.get('lead_id') or request.query_params.get('lead')
         if lead_id:
             qs = qs.filter(lead_id=lead_id)
+        created_by_id = request.query_params.get('created_by')
+        if created_by_id and user.role != 'EMPLOYEE':
+            qs = qs.filter(created_by_id=created_by_id)
         stat = request.query_params.get('status')
         if stat and stat != 'ALL':
             qs = qs.filter(payment_status=stat)
@@ -651,6 +686,7 @@ class InvoiceListCreateView(views.APIView):
                         if it.get('row_type') == 'SECTION_TITLE':
                             continue
                         p_name = (it.get('description') or it.get('name') or '').strip()
+                        p_desc = (it.get('item_description') or '').strip()
                         p_code = (it.get('item_code') or it.get('code') or '').strip()
                         rate = it.get('unit_price') or it.get('rate')
                         tax = it.get('tax_percent') or 18.0
@@ -661,6 +697,8 @@ class InvoiceListCreateView(views.APIView):
                                     'tax_percent': tax,
                                     'is_active': True,
                                 }
+                                if p_desc:
+                                    defaults['description'] = p_desc
                                 if p_code:
                                     defaults['item_code'] = p_code
                                 Product.objects.update_or_create(
@@ -782,6 +820,7 @@ class InvoiceRecordPaymentView(views.APIView):
 
             amount = Decimal(str(serializer.validated_data['amount']))
             mode = serializer.validated_data['payment_mode']
+            payment_date = serializer.validated_data.get('payment_date') or datetime.date.today()
             ref = (serializer.validated_data.get('payment_reference') or '').strip()
             p_notes = (serializer.validated_data.get('notes') or '').strip()
 
@@ -802,7 +841,7 @@ class InvoiceRecordPaymentView(views.APIView):
             if ref:
                 inv.payment_reference = ref
             if p_notes:
-                inv.payment_notes = f"{inv.payment_notes or ''}\n[{datetime.date.today()}]: {p_notes}".strip()
+                inv.payment_notes = f"{inv.payment_notes or ''}\n[{payment_date}]: {p_notes}".strip()
 
             if new_paid + Decimal('0.01') >= grand_total_dec:
                 inv.payment_status = 'PAID'
@@ -857,6 +896,7 @@ class InvoiceRecordPaymentView(views.APIView):
                 template_snapshot=rv_snap,
                 quotation=inv.quotation,
                 voucher_number=v_num,
+                date=payment_date,
                 customer_name=inv.customer_name or '',
                 customer_phone=inv.customer_phone or '',
                 customer_email=inv.customer_email or '',

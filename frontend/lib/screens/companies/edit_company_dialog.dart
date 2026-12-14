@@ -521,6 +521,25 @@ class _EditCompanyDialogState extends State<EditCompanyDialog> {
                   ),
                   const SizedBox(height: 14),
 
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Company TRN / GSTIN (Tax ID)', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A))),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _gstinController,
+                        style: GoogleFonts.inter(fontSize: 13),
+                        decoration: InputDecoration(
+                          hintText: 'e.g. 100234567890003 or 29ABCDE1234F1Z5',
+                          prefixIcon: const Icon(Icons.verified_outlined, size: 18),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+
                   Text('Country / Location & Currency *', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A))),
                   const SizedBox(height: 6),
                   DropdownButtonFormField<String>(

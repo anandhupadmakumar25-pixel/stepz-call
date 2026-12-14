@@ -868,7 +868,7 @@ class _QuotationDetailDialogState extends State<QuotationDetailDialog> {
     if (status == 'SENT') {
       bg = const Color(0xFFDBEAFE);
       fg = const Color(0xFF1D4ED8);
-    } else if (status == 'PENDING_APPROVAL') {
+    } else if (status == 'REVIEWED' || status == 'PENDING_APPROVAL') {
       bg = const Color(0xFFFEF3C7);
       fg = const Color(0xFFB45309);
     } else if (status == 'APPROVED' || status == 'ACCEPTED') {
@@ -878,14 +878,51 @@ class _QuotationDetailDialogState extends State<QuotationDetailDialog> {
       bg = const Color(0xFFFEE2E2);
       fg = const Color(0xFFB91C1C);
     } else if (status == 'CONVERTED') {
-      bg = const Color(0xFFEDE9FE);
-      fg = const Color(0xFF6D28D9);
+      bg = const Color(0xFFD1FAE5);
+      fg = const Color(0xFF059669);
     }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
-      child: Text(status.replaceAll('_', ' '), style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w800, color: fg)),
+    return PopupMenuButton<String>(
+      tooltip: 'Change quotation status',
+      padding: EdgeInsets.zero,
+      onSelected: (newStatus) async {
+        if (newStatus == _quotation.status) return;
+        final prov = context.read<BillingProvider>();
+        final updated = await prov.updateQuotation(_quotation.id, {'status': newStatus});
+        if (!mounted) return;
+        if (updated != null) {
+          setState(() => _quotation = updated);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('${_quotation.quotationNumber} marked as $newStatus')),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(prov.errorMessage ?? 'Failed to update status')),
+          );
+        }
+      },
+      itemBuilder: (_) => const [
+        PopupMenuItem(value: 'DRAFT', child: Text('Draft')),
+        PopupMenuItem(value: 'REVIEWED', child: Text('Reviewed')),
+        PopupMenuItem(value: 'SENT', child: Text('Sent')),
+        PopupMenuItem(value: 'CONVERTED', child: Text('Converted')),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: fg.withValues(alpha: 0.25)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(status.replaceAll('_', ' '), style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w800, color: fg)),
+            const SizedBox(width: 2),
+            Icon(Icons.arrow_drop_down_rounded, size: 14, color: fg),
+          ],
+        ),
+      ),
     );
   }
 

@@ -400,6 +400,7 @@ class BillingProvider extends ChangeNotifier {
     required String invoiceId,
     required double amount,
     required String paymentMode,
+    String? paymentDate,
     String? paymentReference,
     String? notes,
     bool generateReceipt = true,
@@ -427,6 +428,7 @@ class BillingProvider extends ChangeNotifier {
       final payload = <String, dynamic>{
         'amount': amount,
         'payment_mode': paymentMode,
+        if (paymentDate != null && paymentDate.isNotEmpty) 'payment_date': paymentDate,
         'payment_reference': paymentReference ?? '',
         'notes': notes ?? '',
         'generate_receipt': generateReceipt,

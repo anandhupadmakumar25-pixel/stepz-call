@@ -137,6 +137,13 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
 
   String? _pendingRouteKey;
 
+  void _navigateToRoute(String routeKey) {
+    if (!mounted) return;
+    setState(() {
+      _pendingRouteKey = routeKey;
+    });
+  }
+
   void _navigateByNotification(String notificationType, String entityType) {
     final routeKey = PushNotificationService.resolveRouteKey(notificationType, entityType);
     if (!mounted) return;
@@ -337,7 +344,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
           activeIcon: Icons.dashboard_rounded,
           routeKey: 'dashboard',
           screen: isCompanyAdmin
-              ? const CompanyAdminDashboardScreen()
+              ? CompanyAdminDashboardScreen(onNavigateRoute: _navigateToRoute)
               : const TelecallerDashboardScreen(),
         ),
       );

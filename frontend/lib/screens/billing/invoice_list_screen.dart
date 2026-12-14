@@ -605,20 +605,15 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                                       _loadData();
                                     }, const Color(0xFF059669)),
                                     const SizedBox(width: 8),
-                                    _buildFilterPill('PENDING_APPROVAL', 'Pending Approval', _selectedQuoteStatus, (val) {
+                                    _buildFilterPill('DRAFT', 'Draft', _selectedQuoteStatus, (val) {
+                                      setState(() => _selectedQuoteStatus = val);
+                                      _loadData();
+                                    }, const Color(0xFF64748B)),
+                                    const SizedBox(width: 8),
+                                    _buildFilterPill('REVIEWED', 'Reviewed', _selectedQuoteStatus, (val) {
                                       setState(() => _selectedQuoteStatus = val);
                                       _loadData();
                                     }, const Color(0xFFD97706)),
-                                    const SizedBox(width: 8),
-                                    _buildFilterPill('APPROVED', 'Approved', _selectedQuoteStatus, (val) {
-                                      setState(() => _selectedQuoteStatus = val);
-                                      _loadData();
-                                    }, const Color(0xFF10B981)),
-                                    const SizedBox(width: 8),
-                                    _buildFilterPill('REJECTED', 'Rejected', _selectedQuoteStatus, (val) {
-                                      setState(() => _selectedQuoteStatus = val);
-                                      _loadData();
-                                    }, const Color(0xFFDC2626)),
                                     const SizedBox(width: 8),
                                     _buildFilterPill('SENT', 'Sent', _selectedQuoteStatus, (val) {
                                       setState(() => _selectedQuoteStatus = val);
@@ -629,16 +624,6 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                                       setState(() => _selectedQuoteStatus = val);
                                       _loadData();
                                     }, const Color(0xFF059669)),
-                                    const SizedBox(width: 8),
-                                    _buildFilterPill('ACCEPTED', 'Accepted', _selectedQuoteStatus, (val) {
-                                      setState(() => _selectedQuoteStatus = val);
-                                      _loadData();
-                                    }, const Color(0xFF10B981)),
-                                    const SizedBox(width: 8),
-                                    _buildFilterPill('DRAFT', 'Drafts', _selectedQuoteStatus, (val) {
-                                      setState(() => _selectedQuoteStatus = val);
-                                      _loadData();
-                                    }, const Color(0xFF64748B)),
                                   ],
                           ),
                         );
@@ -1201,39 +1186,53 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
 
   Widget _buildQuotationCard(QuotationModel quote, bool isMobile) {
     final isConverted = quote.status == 'CONVERTED';
+    final isReviewed = quote.status == 'REVIEWED';
+    final isDraft = quote.status == 'DRAFT';
     final isAccepted = quote.status == 'ACCEPTED' || quote.status == 'APPROVED';
     final isPendingApproval = quote.status == 'PENDING_APPROVAL';
     final isRejected = quote.status == 'REJECTED';
 
     Color badgeBg = isConverted
         ? const Color(0xFFD1FAE5)
-        : isAccepted
-            ? const Color(0xFFDCFCE7)
-            : isPendingApproval
-                ? const Color(0xFFFEF3C7)
-                : isRejected
-                    ? const Color(0xFFFEE2E2)
-                    : const Color(0xFFEFF6FF);
+        : isReviewed
+            ? const Color(0xFFFEF3C7)
+            : isDraft
+                ? const Color(0xFFF1F5F9)
+                : isAccepted
+                    ? const Color(0xFFDCFCE7)
+                    : isPendingApproval
+                        ? const Color(0xFFFEF3C7)
+                        : isRejected
+                            ? const Color(0xFFFEE2E2)
+                            : const Color(0xFFEFF6FF);
 
     Color badgeFg = isConverted
-        ? const Color(0xFF2563EB)
-        : isAccepted
-            ? const Color(0xFF15803D)
-            : isPendingApproval
-                ? const Color(0xFFB45309)
-                : isRejected
-                    ? const Color(0xFFB91C1C)
-                    : const Color(0xFF1D4ED8);
+        ? const Color(0xFF059669)
+        : isReviewed
+            ? const Color(0xFFB45309)
+            : isDraft
+                ? const Color(0xFF475569)
+                : isAccepted
+                    ? const Color(0xFF15803D)
+                    : isPendingApproval
+                        ? const Color(0xFFB45309)
+                        : isRejected
+                            ? const Color(0xFFB91C1C)
+                            : const Color(0xFF1D4ED8);
 
     String statusLabel = isConverted
-        ? 'CONVERTED TO BILL'
-        : quote.status == 'APPROVED'
-            ? 'APPROVED'
-            : quote.status == 'ACCEPTED'
-                ? 'ACCEPTED'
-                : isPendingApproval
-                    ? 'PENDING APPROVAL'
-                    : quote.status;
+        ? 'CONVERTED'
+        : isReviewed
+            ? 'REVIEWED'
+            : isDraft
+                ? 'DRAFT'
+                : quote.status == 'APPROVED'
+                    ? 'APPROVED'
+                    : quote.status == 'ACCEPTED'
+                        ? 'ACCEPTED'
+                        : isPendingApproval
+                            ? 'PENDING APPROVAL'
+                            : quote.status;
 
     return GlassCard(
       blur: 16,
@@ -1272,12 +1271,50 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                           quote.quotationNumber,
                           style: GoogleFonts.robotoMono(fontSize: isMobile ? 13.5 : 15, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
-                          decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(6)),
-                          child: Text(
-                            statusLabel,
-                            style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w800, color: badgeFg),
+                        PopupMenuButton<String>(
+                          tooltip: 'Change quotation status',
+                          padding: EdgeInsets.zero,
+                          onSelected: (newStatus) async {
+                            if (newStatus == quote.status) return;
+                            final prov = context.read<BillingProvider>();
+                            final updated = await prov.updateQuotation(quote.id, {'status': newStatus});
+                            if (!mounted) return;
+                            if (updated != null) {
+                              await _loadData();
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('${quote.quotationNumber} marked as $newStatus')),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(prov.errorMessage ?? 'Failed to update status')),
+                              );
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'DRAFT', child: Text('Draft')),
+                            PopupMenuItem(value: 'REVIEWED', child: Text('Reviewed')),
+                            PopupMenuItem(value: 'SENT', child: Text('Sent')),
+                            PopupMenuItem(value: 'CONVERTED', child: Text('Converted')),
+                          ],
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                            decoration: BoxDecoration(
+                              color: badgeBg,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: badgeFg.withValues(alpha: 0.25)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  statusLabel,
+                                  style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w800, color: badgeFg),
+                                ),
+                                const SizedBox(width: 3),
+                                Icon(Icons.arrow_drop_down_rounded, size: 14, color: badgeFg),
+                              ],
+                            ),
                           ),
                         ),
                         if (quote.items.isNotEmpty)

@@ -26,7 +26,9 @@ import '../leads/import_wizard_dialog.dart';
 import '../quotations/quotation_form_dialog.dart';
 
 class CompanyAdminDashboardScreen extends StatefulWidget {
-  const CompanyAdminDashboardScreen({super.key});
+  final void Function(String routeKey)? onNavigateRoute;
+
+  const CompanyAdminDashboardScreen({super.key, this.onNavigateRoute});
 
   @override
   State<CompanyAdminDashboardScreen> createState() =>
@@ -917,6 +919,7 @@ class _CompanyAdminDashboardScreenState
       subtitle: '${kpis.assignedLeads} assigned · ${kpis.unassignedLeads} pool',
       color: const Color(0xFF2563EB),
       bg: const Color(0xFFEFF6FF),
+      onTap: () => widget.onNavigateRoute?.call('leads'),
     );
     final c2 = _buildSmallKpiTile(
       icon: Icons.phone_in_talk_rounded,
@@ -925,6 +928,7 @@ class _CompanyAdminDashboardScreenState
       subtitle: '${kpis.callsLoggedTotal} total dials',
       color: const Color(0xFF0284C7),
       bg: const Color(0xFFF0F9FF),
+      onTap: () => widget.onNavigateRoute?.call('call_history'),
     );
     final c3 = _buildSmallKpiTile(
       icon: Icons.verified_rounded,
@@ -933,6 +937,7 @@ class _CompanyAdminDashboardScreenState
       subtitle: 'Converted deals',
       color: const Color(0xFF059669),
       bg: const Color(0xFFECFDF5),
+      onTap: () => widget.onNavigateRoute?.call('customers'),
     );
     final c4 = _buildSmallKpiTile(
       icon: Icons.event_available_rounded,
@@ -947,6 +952,7 @@ class _CompanyAdminDashboardScreenState
       bg: kpis.overdueCallbacks > 0
           ? const Color(0xFFFEF2F2)
           : const Color(0xFFFFFBEB),
+      onTap: () => widget.onNavigateRoute?.call('callbacks'),
     );
 
     return LayoutBuilder(
@@ -994,60 +1000,70 @@ class _CompanyAdminDashboardScreenState
     required String subtitle,
     required Color color,
     required Color bg,
+    VoidCallback? onTap,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-      decoration: BoxDecoration(
-        color: Colors.white,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(9),
-            ),
-            child: Icon(icon, size: 17, color: color),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: color.withValues(alpha: 0.2)),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: GoogleFonts.inter(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF64748B)),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(9),
                 ),
-                Text(
-                  value,
-                  style: GoogleFonts.inter(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: const Color(0xFF0F172A)),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: Icon(icon, size: 17, color: color),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: GoogleFonts.inter(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF64748B)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      value,
+                      style: GoogleFonts.inter(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF0F172A)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      subtitle,
+                      style: GoogleFonts.inter(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: color),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
-                Text(
-                  subtitle,
-                  style: GoogleFonts.inter(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: color),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
+              ),
+              if (onTap != null)
+                Icon(Icons.arrow_forward_ios_rounded, size: 12, color: color.withValues(alpha: 0.6)),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
