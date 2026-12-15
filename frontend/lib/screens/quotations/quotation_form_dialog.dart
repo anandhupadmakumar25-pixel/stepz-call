@@ -159,6 +159,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
   late TextEditingController _addressController;
   late TextEditingController _notesController;
   late TextEditingController _termsController;
+  late TextEditingController _overallDiscountController;
   DateTime? _validUntil;
 
   // Professional Endless Perfume format metadata
@@ -284,10 +285,14 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     final existingTerms = editQ?.termsAndConditions.isNotEmpty == true
         ? editQ!.termsAndConditions
         : (editI?.termsAndConditions.isNotEmpty == true ? editI!.termsAndConditions : '');
-    _termsController = TextEditingController(
-      text: existingTerms.isNotEmpty
-          ? existingTerms
-          : 'JO Value below 5000: Should be fully paid in advance upon opening JO for all clients.\nJO Value above 5000: 50% advance payment & 50% postdated cheques in delivery timeline.\nOil maceration (minimum 1 week) | Bulk Maceration: 21 Days before filtering. Goods will be delivered in original packing. Approved orders will not be cancelled.',
+    _termsController = TextEditingController(text: existingTerms);
+    final double savedTotalDisc = editQ?.discountAmount ?? editI?.discountAmount ?? 0.0;
+    final double savedItemDisc = (editQ?.items ?? editI?.items ?? const <QuotationItemModel>[])
+        .where((it) => !it.isSectionTitle)
+        .fold(0.0, (acc, it) => acc + (it.quantity * it.unitPrice * (it.discountPercent / 100.0)));
+    final double initialFlatDisc = (savedTotalDisc - savedItemDisc).clamp(0.0, double.infinity);
+    _overallDiscountController = TextEditingController(
+      text: initialFlatDisc > 0 ? initialFlatDisc.toStringAsFixed(2) : '',
     );
     final String parsedDateStr = (editQ?.validUntil?.isNotEmpty == true)
         ? (editQ?.validUntil ?? '')
@@ -524,13 +529,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
       if (tpl.layout.incoterms.isNotEmpty) {
         _incotermsController.text = tpl.layout.incoterms;
       }
-      if (tpl.layout.termsAndConditions.isNotEmpty) {
-        _termsController.text = tpl.layout.termsAndConditions;
-      } else {
-        _termsController.text = _createAsInvoice
-            ? '1. Payment due within 15 days of invoice date.\n2. Applicable GST and duties included.'
-            : '1. Quotation is valid for 15 days from issue date.\n2. Payment terms as agreed.\n3. All prices include applicable taxes.';
-      }
+      _termsController.text = tpl.layout.termsAndConditions;
       _syncTemplateControllers();
     });
   }
@@ -669,22 +668,66 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     });
   }
 
-  void _applyDynamicTerms() {
-    final total = _calculatedGrandTotal;
-    final buf = StringBuffer();
-    if (total < 5000) {
-      buf.writeln('JO Value below 5000:');
-      buf.writeln('Should be fully paid in advance upon opening JO for all clients including new and old.');
-    } else {
-      buf.writeln('JO Value above 5000:');
-      buf.writeln('Should be fully paid in advance Or 50% advance payment and remaining balance 50% as postdated cheques with dates in the delivery timeline.');
+  bool _isSavingTerms = false;
+
+  Future<void> _saveTermsToCurrentTemplate() async {
+    if (_isSavingTerms) return;
+    setState(() => _isSavingTerms = true);
+    try {
+      final bp = context.read<BillingProvider>();
+      final docType = _createAsInvoice ? 'INVOICE' : 'QUOTATION';
+      final terms = _termsController.text.trim();
+      final updatedLayout = TemplateLayoutConfig.fromJson(
+        _activeTemplateLayout.toJson(),
+        docType: docType,
+      )..termsAndConditions = terms;
+
+      DocumentTemplateModel? targetTpl;
+      if (_selectedTemplateId != null && _selectedTemplateId!.isNotEmpty) {
+        targetTpl = bp.templates.where((t) => t.id == _selectedTemplateId).firstOrNull;
+      }
+      targetTpl ??= bp.templates
+          .where((t) => t.docType == docType && t.isDefault)
+          .firstOrNull;
+      targetTpl ??= bp.templates.where((t) => t.docType == docType).firstOrNull;
+
+      DocumentTemplateModel? savedTpl;
+      if (targetTpl != null) {
+        savedTpl = await bp.updateTemplate(id: targetTpl.id, layout: updatedLayout);
+      } else {
+        savedTpl = await bp.createTemplate(
+          name: 'Default ${docType == 'INVOICE' ? 'Invoice' : 'Quotation'}',
+          docType: docType,
+          branchId: (_selectedBranchId != null && _selectedBranchId != _mainBranchSentinel)
+              ? _selectedBranchId
+              : null,
+          isDefault: true,
+          layout: updatedLayout,
+        );
+      }
+
+      if (!mounted) return;
+      if (savedTpl != null) {
+        setState(() {
+          _selectedTemplateId = savedTpl!.id;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Terms & Conditions saved to "${savedTpl.name}".'),
+            backgroundColor: const Color(0xFF15803D),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(bp.errorMessage ?? 'Could not save terms to template.'),
+            backgroundColor: const Color(0xFFDC2626),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSavingTerms = false);
     }
-    buf.writeln('');
-    buf.writeln('Oil maceration (minimum 1 week) | Bulk Maceration: 21 Days before filtering. Goods will be delivered in original packing | Approved orders will not be cancelled and advances will not be refunded.');
-    buf.writeln('All above listed references have been sampled and approved by the customer before order. Therefore, goods will not be taken back | Grievances regarding technicalities must be reported within a week of receiving goods thereafter they shall not be entertained | Price on proforma invoice will be valid for a month unless agreed in written.');
-    setState(() {
-      _termsController.text = buf.toString().trim();
-    });
   }
 
   _LineItemEntry _addItemRow({String? name, String? itemCode, double? price, double? cst, double? tax}) {
@@ -1036,6 +1079,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     _addressController.dispose();
     _notesController.dispose();
     _termsController.dispose();
+    _overallDiscountController.dispose();
     for (var item in _items) {
       item.dispose();
     }
@@ -1052,13 +1096,20 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     });
   }
 
+  double get _overallDiscount {
+    if (!_showPrice) return 0.0;
+    final v = double.tryParse(_overallDiscountController.text.trim()) ?? 0.0;
+    return v < 0 ? 0.0 : v;
+  }
+
   double get _calculatedDiscount {
     if (!_showPrice) return 0.0;
-    return _items.where((i) => !i.isSectionTitle).fold(0.0, (acc, item) {
+    final itemDisc = _items.where((i) => !i.isSectionTitle).fold(0.0, (acc, item) {
       final effQty = _showQty ? item.quantity : 1.0;
       final base = effQty * item.rate;
       return acc + (base * (item.discountPercent / 100.0));
     });
+    return itemDisc + _overallDiscount;
   }
 
   double get _calculatedTax {
@@ -1072,9 +1123,11 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
   }
 
   double get _calculatedGrandTotal {
-    return _items.where((i) => !i.isSectionTitle).fold(0.0, (acc, item) {
+    final itemsTotal = _items.where((i) => !i.isSectionTitle).fold(0.0, (acc, item) {
       return acc + item.computeLineTotal(showPrice: _showPrice, showQty: _showQty, showTax: _showTax);
     });
+    final net = itemsTotal - _overallDiscount;
+    return net < 0 ? 0.0 : net;
   }
 
   double get _calculatedTotalCost {
@@ -1384,7 +1437,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
       'hide_cost_in_pdf': _hideCostInPdf,
       'notes': _notesController.text.trim(),
       'terms_and_conditions': _termsController.text.trim(),
-      'status': widget.quotationToEdit != null ? widget.quotationToEdit!.status : 'SENT',
+      'status': widget.quotationToEdit != null ? widget.quotationToEdit!.status : 'DRAFT',
     };
 
     final result = widget.quotationToEdit != null
@@ -3219,9 +3272,18 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                       children: [
                                         Text('Terms & Conditions', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF475569))),
                                         TextButton.icon(
-                                          onPressed: _applyDynamicTerms,
-                                          icon: const Icon(Icons.auto_fix_high_rounded, size: 14, color: Color(0xFF2563EB)),
-                                          label: Text('⚡ Auto-fill Terms (<5k / ≥5k Rule)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB))),
+                                          onPressed: _isSavingTerms ? null : _saveTermsToCurrentTemplate,
+                                          icon: _isSavingTerms
+                                              ? const SizedBox(
+                                                  width: 12,
+                                                  height: 12,
+                                                  child: CircularProgressIndicator(strokeWidth: 1.8),
+                                                )
+                                              : const Icon(Icons.bookmark_added_outlined, size: 14, color: Color(0xFF2563EB)),
+                                          label: Text(
+                                            'Save to Current Template',
+                                            style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
+                                          ),
                                           style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
                                         ),
                                       ],
@@ -3259,8 +3321,43 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                 child: Column(
                                   children: [
                                     _buildSummaryRow('Selling Subtotal', '$_currency ${_calculatedSubtotal.toStringAsFixed(2)}'),
+                                    if (_showPrice) ...[
+                                      const SizedBox(height: 6),
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            'Discount ($_currency)',
+                                            style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600, color: const Color(0xFFDC2626)),
+                                          ),
+                                          SizedBox(
+                                            width: 110,
+                                            child: TextField(
+                                              controller: _overallDiscountController,
+                                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                              textAlign: TextAlign.right,
+                                              onChanged: (_) => setState(() {}),
+                                              style: GoogleFonts.robotoMono(fontSize: 12.5, fontWeight: FontWeight.w700, color: const Color(0xFFDC2626)),
+                                              decoration: InputDecoration(
+                                                hintText: '0.00',
+                                                isDense: true,
+                                                filled: true,
+                                                fillColor: Colors.white,
+                                                contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFFCA5A5))),
+                                                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFFCA5A5))),
+                                                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFDC2626), width: 1.5)),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                     if (_calculatedDiscount > 0)
-                                      _buildSummaryRow('Discount', '-$_currency ${_calculatedDiscount.toStringAsFixed(2)}', textColor: const Color(0xFFDC2626)),
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 6),
+                                        child: _buildSummaryRow('Total Discount', '-$_currency ${_calculatedDiscount.toStringAsFixed(2)}', textColor: const Color(0xFFDC2626)),
+                                      ),
                                     if (_calculatedTax > 0)
                                       _buildSummaryRow('Tax / GST', '$_currency ${_calculatedTax.toStringAsFixed(2)}'),
                                     const Divider(color: Color(0xFFCBD5E1), height: 16),
@@ -4110,6 +4207,16 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
   }) {
     String resolveTags(String raw) {
       var out = raw;
+      final discVal = double.tryParse(tags['discount'] ?? '0') ?? 0.0;
+      if (discVal > 0 &&
+          out.contains('TOTAL AMOUNT') &&
+          !out.toLowerCase().contains('discount') &&
+          !out.contains('{{discount}}')) {
+        out = out.replaceFirst(
+          'TOTAL AMOUNT',
+          'Discount : -{{currency}} {{discount}}\nTOTAL AMOUNT',
+        );
+      }
       tags.forEach((k, v) {
         out = out.replaceAll('{{$k}}', v);
       });
@@ -4202,24 +4309,32 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
             final src = el.imageSource == '{{branch_logo}}'
                 ? effectiveLogo
                 : (el.imageSource.isNotEmpty ? el.imageSource : effectiveLogo);
-            child = src.isNotEmpty ? _buildPreviewLogo(src) : const SizedBox.shrink();
+            child = src.isNotEmpty ? Center(child: _buildPreviewLogo(src)) : const SizedBox.shrink();
           } else {
             final align = el.align == 'center'
                 ? TextAlign.center
                 : (el.align == 'right' ? TextAlign.right : TextAlign.left);
+            final resolvedText = resolveTags(el.text);
+            final isTermsEl = el.id.toLowerCase().contains('terms') ||
+                el.text.toLowerCase().contains('{{terms}}') ||
+                resolvedText.toLowerCase().contains('terms & conditions');
             child = Text(
-              resolveTags(el.text),
+              resolvedText,
               textAlign: align,
               style: GoogleFonts.inter(
                 fontSize: (el.fontSize * scale).clamp(5.0, 24.0),
+                height: isTermsEl ? 1.55 : 1.25,
                 fontWeight: el.bold ? FontWeight.w700 : FontWeight.w400,
                 fontStyle: el.italic ? FontStyle.italic : FontStyle.normal,
                 color: hex(el.colorHex, fallback: const Color(0xFF0F172A)),
               ),
             );
           }
+          final bool isCenteredLogo = el.type == 'image' &&
+              (el.imageSource == '{{branch_logo}}' || el.id == 'std_logo' || el.align == 'center');
+          final double effectiveX = isCenteredLogo ? ((a4W - el.w) / 2).clamp(0.0, a4W) : el.x;
           return Positioned(
-            left: el.x * scale,
+            left: effectiveX * scale,
             top: (topOverride ?? el.y) * scale,
             width: el.w * scale,
             height: (el.h * scale).clamp(el.type == 'line' ? 8.0 : 12.0, a4H * 3 * scale),
@@ -4590,10 +4705,11 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                       'customer_trn': _crNumberController.text.trim(),
                       'subtotal': _calculatedSubtotal.toStringAsFixed(2),
                       'tax_amount': _calculatedTax.toStringAsFixed(2),
+                      'discount': _calculatedDiscount.toStringAsFixed(2),
                       'extra_charge': '0.00',
                       'grand_total': _calculatedGrandTotal.toStringAsFixed(2),
-                      'amount_in_words': '',
-                      'vat_in_words': '',
+                      'amount_in_words': PdfInvoiceService.amountToWordsEn(_calculatedGrandTotal, _currency),
+                      'vat_in_words': _calculatedTax > 0 ? PdfInvoiceService.amountToWordsEn(_calculatedTax, _currency) : '',
                       'bank_details': _bankDetailsController.text.trim().isNotEmpty
                           ? _bankDetailsController.text.trim()
                           : layout.bankDetailsText,

@@ -25,6 +25,16 @@ class PdfInvoiceService {
   }) {
     String resolveTags(String raw) {
       var out = raw;
+      final discVal = double.tryParse(tags['discount'] ?? '0') ?? 0.0;
+      if (discVal > 0 &&
+          out.contains('TOTAL AMOUNT') &&
+          !out.toLowerCase().contains('discount') &&
+          !out.contains('{{discount}}')) {
+        out = out.replaceFirst(
+          'TOTAL AMOUNT',
+          'Discount : -{{currency}} {{discount}}\nTOTAL AMOUNT',
+        );
+      }
       tags.forEach((k, v) {
         out = out.replaceAll('{{$k}}', v);
       });
@@ -146,11 +156,23 @@ class PdfInvoiceService {
         final img = el.imageSource == '{{branch_logo}}'
             ? branchLogo
             : (_decodeLogo(el.imageSource) ?? branchLogo);
-        child = img != null ? pw.Image(img, fit: pw.BoxFit.contain) : pw.SizedBox();
+        child = img != null
+            ? pw.Center(
+                child: pw.Image(
+                  img,
+                  fit: pw.BoxFit.contain,
+                  alignment: pw.Alignment.center,
+                ),
+              )
+            : pw.SizedBox();
       } else {
         final align = el.align == 'center'
             ? pw.TextAlign.center
             : (el.align == 'right' ? pw.TextAlign.right : pw.TextAlign.left);
+        final resolvedText = resolveTags(el.text);
+        final isTermsEl = el.id.toLowerCase().contains('terms') ||
+            el.text.toLowerCase().contains('{{terms}}') ||
+            resolvedText.toLowerCase().contains('terms & conditions');
         child = pw.Container(
           width: el.w,
           height: el.h,
@@ -159,10 +181,11 @@ class PdfInvoiceService {
             border: hasBorder ? pw.Border.all(color: borderColor, width: el.borderWidth) : null,
           ),
           child: pw.Text(
-            resolveTags(el.text),
+            resolvedText,
             textAlign: align,
             style: pw.TextStyle(
               fontSize: el.fontSize,
+              lineSpacing: isTermsEl ? 3.8 : 1.4,
               fontWeight: el.bold ? pw.FontWeight.bold : pw.FontWeight.normal,
               fontStyle: el.italic ? pw.FontStyle.italic : pw.FontStyle.normal,
               color: fg,
@@ -171,8 +194,14 @@ class PdfInvoiceService {
         );
       }
 
+      final bool isCenteredLogo = el.type == 'image' &&
+          (el.imageSource == '{{branch_logo}}' || el.id == 'std_logo' || el.align == 'center');
+      final double effectiveLeft = isCenteredLogo
+          ? ((PdfPageFormat.a4.width - el.w) / 2).clamp(0.0, PdfPageFormat.a4.width)
+          : el.x;
+
       return pw.Positioned(
-        left: el.x,
+        left: effectiveLeft,
         top: topOverride ?? el.y,
         child: pw.SizedBox(width: el.w, height: el.h, child: child),
       );
@@ -227,7 +256,7 @@ class PdfInvoiceService {
       } else if (lc.contains('item name') || lc.contains('description')) {
         canvaColWidths[i] = const pw.FlexColumnWidth(3.0);
       } else if (lc.contains('code') && !lc.contains('hs')) {
-        canvaColWidths[i] = const pw.FixedColumnWidth(50);
+        canvaColWidths[i] = const pw.FixedColumnWidth(58);
       } else if (lc.contains('qty')) {
         canvaColWidths[i] = const pw.FixedColumnWidth(34);
       } else if (lc.contains('tax') || lc.contains('vat')) {
@@ -324,40 +353,204 @@ class PdfInvoiceService {
       ),
     );
 
-    double minBelowY = tableEl.y + tableEl.h;
-    double belowHeight = 0.0;
-    if (belowElements.isNotEmpty) {
-      minBelowY = belowElements.map((e) => e.y).reduce((a, b) => a < b ? a : b);
-      belowHeight = belowElements
-          .map((e) => (e.y - minBelowY) + e.h)
-          .reduce((a, b) => a > b ? a : b) + 16.0;
+    bool isTermsElement(CanvasElement e) {
+      if (e.type != 'text') return false;
+      final idL = e.id.toLowerCase();
+      final txtL = e.text.toLowerCase();
+      return idL.contains('terms') || txtL.contains('{{terms}}');
     }
+
+    final termsBelowEl = belowElements.where(isTermsElement).firstOrNull;
+    final List<CanvasElement> preTermsBelow;
+    final List<CanvasElement> postTermsBelow;
+    if (termsBelowEl != null) {
+      preTermsBelow = belowElements.where((e) => e.id != termsBelowEl.id && e.y < termsBelowEl.y).toList();
+      postTermsBelow = belowElements.where((e) => e.id != termsBelowEl.id && e.y >= termsBelowEl.y).toList();
+    } else {
+      preTermsBelow = belowElements;
+      postTermsBelow = const [];
+    }
+
+    double stackHeightFor(List<CanvasElement> group) {
+      if (group.isEmpty) return 0.0;
+      final minY = group.map((e) => e.y).reduce((a, b) => a < b ? a : b);
+      return group.map((e) => (e.y - minY) + e.h).reduce((a, b) => a > b ? a : b) + 12.0;
+    }
+
+    final double preTermsMinY = preTermsBelow.isNotEmpty
+        ? preTermsBelow.map((e) => e.y).reduce((a, b) => a < b ? a : b)
+        : (tableEl.y + tableEl.h);
+    final double preTermsHeight = stackHeightFor(preTermsBelow);
+
+    final double postTermsMinY = postTermsBelow.isNotEmpty
+        ? postTermsBelow.map((e) => e.y).reduce((a, b) => a < b ? a : b)
+        : 0.0;
+    final double postTermsHeight = stackHeightFor(postTermsBelow);
+
+    const double pageVerticalMargin = 34.0;
+    final String docNum = (tags['doc_number'] ?? '').trim();
 
     return pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
-      margin: pw.EdgeInsets.zero,
+      margin: const pw.EdgeInsets.symmetric(vertical: pageVerticalMargin),
+      header: (ctx) {
+        if (ctx.pageNumber <= 1) return pw.SizedBox.shrink();
+        return pw.Container(
+          margin: const pw.EdgeInsets.only(left: 32, right: 32, bottom: 12),
+          padding: const pw.EdgeInsets.only(bottom: 6),
+          decoration: const pw.BoxDecoration(
+            border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey300, width: 0.6)),
+          ),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                docNum.isNotEmpty ? '$docNum  •  Continued' : 'Continued',
+                style: pw.TextStyle(fontSize: 8, color: PdfColors.grey600, fontWeight: pw.FontWeight.bold),
+              ),
+              pw.Text(
+                'Page ${ctx.pageNumber} of ${ctx.pagesCount}',
+                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+              ),
+            ],
+          ),
+        );
+      },
       build: (ctx) => [
         if (aboveElements.isNotEmpty)
           pw.SizedBox(
             width: PdfPageFormat.a4.width,
-            height: tableEl.y.clamp(20.0, 780.0),
-            child: pw.Stack(children: aboveElements.map((el) => buildSingleEl(el)).toList()),
+            height: (tableEl.y - pageVerticalMargin).clamp(20.0, 760.0),
+            child: pw.Stack(
+              children: aboveElements
+                  .map((el) => buildSingleEl(el, topOverride: (el.y - pageVerticalMargin).clamp(0.0, 760.0)))
+                  .toList(),
+            ),
           ),
         tableWidget,
-        if (belowElements.isNotEmpty) ...[
-          pw.SizedBox(height: 12),
+        if (preTermsBelow.isNotEmpty) ...[
+          pw.SizedBox(height: 14),
           pw.SizedBox(
             width: PdfPageFormat.a4.width,
-            height: belowHeight.clamp(20.0, 780.0),
+            height: preTermsHeight.clamp(20.0, 760.0),
             child: pw.Stack(
-              children: belowElements
-                  .map((el) => buildSingleEl(el, topOverride: (el.y - minBelowY).clamp(0.0, 760.0)))
+              children: preTermsBelow
+                  .map((el) => buildSingleEl(el, topOverride: (el.y - preTermsMinY).clamp(0.0, 740.0)))
+                  .toList(),
+            ),
+          ),
+        ],
+        if (termsBelowEl != null && resolveTags(termsBelowEl.text).trim().isNotEmpty) ...[
+          pw.SizedBox(height: 8),
+          ...resolveTags(termsBelowEl.text)
+              .split('\n')
+              .where((line) => line.trim().isNotEmpty)
+              .map((line) {
+            final fg = _pdfColorFromHex(termsBelowEl.colorHex, PdfColors.blueGrey900);
+            final rightPad = (PdfPageFormat.a4.width - termsBelowEl.x - termsBelowEl.w).clamp(16.0, 500.0);
+            return pw.Padding(
+              padding: pw.EdgeInsets.only(
+                left: termsBelowEl.x.clamp(16.0, 500.0),
+                right: rightPad,
+                bottom: 4.0,
+              ),
+              child: pw.Text(
+                line,
+                style: pw.TextStyle(
+                  fontSize: termsBelowEl.fontSize,
+                  lineSpacing: 3.8,
+                  fontWeight: termsBelowEl.bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                  fontStyle: termsBelowEl.italic ? pw.FontStyle.italic : pw.FontStyle.normal,
+                  color: fg,
+                ),
+              ),
+            );
+          }),
+        ],
+        if (postTermsBelow.isNotEmpty) ...[
+          pw.SizedBox(height: 14),
+          pw.SizedBox(
+            width: PdfPageFormat.a4.width,
+            height: postTermsHeight.clamp(20.0, 760.0),
+            child: pw.Stack(
+              children: postTermsBelow
+                  .map((el) => buildSingleEl(el, topOverride: (el.y - postTermsMinY).clamp(0.0, 740.0)))
                   .toList(),
             ),
           ),
         ],
       ],
     );
+  }
+
+  static String amountToWordsEn(double amount, String currency) {
+    if (amount.isNaN || amount.isInfinite || amount <= 0) return '';
+    final int whole = amount.floor();
+    final int cents = ((amount - whole) * 100).round();
+    final int finalWhole = cents >= 100 ? whole + 1 : whole;
+    final int finalCents = cents >= 100 ? 0 : cents;
+
+    const ones = [
+      '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+      'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen',
+      'Seventeen', 'Eighteen', 'Nineteen'
+    ];
+    const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+    String threeDigits(int n) {
+      final parts = <String>[];
+      if (n >= 100) {
+        parts.add('${ones[n ~/ 100]} Hundred');
+        n %= 100;
+      }
+      if (n >= 20) {
+        final t = tens[n ~/ 10];
+        final o = ones[n % 10];
+        parts.add(o.isNotEmpty ? '$t-$o' : t);
+      } else if (n > 0) {
+        parts.add(ones[n]);
+      }
+      return parts.join(' ');
+    }
+
+    String intToWords(int n) {
+      if (n == 0) return 'Zero';
+      const scales = ['', 'Thousand', 'Million', 'Billion'];
+      final groups = <String>[];
+      int scaleIdx = 0;
+      while (n > 0 && scaleIdx < scales.length) {
+        final chunk = n % 1000;
+        if (chunk > 0) {
+          final w = threeDigits(chunk);
+          groups.add(scales[scaleIdx].isNotEmpty ? '$w ${scales[scaleIdx]}' : w);
+        }
+        n ~/= 1000;
+        scaleIdx++;
+      }
+      return groups.reversed.join(' ');
+    }
+
+    final code = currency.trim().toUpperCase();
+    const names = {
+      'QAR': ['Qatari Riyal', 'Qatari Riyals', 'Dirham', 'Dirhams'],
+      'AED': ['UAE Dirham', 'UAE Dirhams', 'Fil', 'Fils'],
+      'SAR': ['Saudi Riyal', 'Saudi Riyals', 'Halala', 'Halalas'],
+      'KWD': ['Kuwaiti Dinar', 'Kuwaiti Dinars', 'Fil', 'Fils'],
+      'OMR': ['Omani Rial', 'Omani Rials', 'Baisa', 'Baisas'],
+      'BHD': ['Bahraini Dinar', 'Bahraini Dinars', 'Fil', 'Fils'],
+      'INR': ['Indian Rupee', 'Indian Rupees', 'Paisa', 'Paise'],
+      'USD': ['US Dollar', 'US Dollars', 'Cent', 'Cents'],
+      'EUR': ['Euro', 'Euros', 'Cent', 'Cents'],
+      'GBP': ['British Pound', 'British Pounds', 'Penny', 'Pence'],
+    };
+    final c = names[code] ?? [code.isEmpty ? 'Unit' : code, '${code.isEmpty ? 'Unit' : code}s', 'Cent', 'Cents'];
+    final mainUnit = finalWhole == 1 ? c[0] : c[1];
+    final subUnit = finalCents == 1 ? c[2] : c[3];
+
+    if (finalCents > 0) {
+      return '${intToWords(finalWhole)} $mainUnit and ${intToWords(finalCents)} $subUnit Only';
+    }
+    return '${intToWords(finalWhole)} $mainUnit Only';
   }
 
   static PdfColor _pdfColorFromHex(String? hex, PdfColor fallback) {
@@ -459,10 +652,11 @@ class PdfInvoiceService {
         'customer_trn': quotation.crNumber,
         'subtotal': quotation.subtotal.toStringAsFixed(2),
         'tax_amount': quotation.taxAmount.toStringAsFixed(2),
+        'discount': quotation.discountAmount.toStringAsFixed(2),
         'extra_charge': '0.00',
         'grand_total': quotation.grandTotal.toStringAsFixed(2),
-        'amount_in_words': '',
-        'vat_in_words': '',
+        'amount_in_words': amountToWordsEn(quotation.grandTotal, curr),
+        'vat_in_words': quotation.taxAmount > 0 ? amountToWordsEn(quotation.taxAmount, curr) : '',
         'bank_details': tpl.bankDetailsText,
         'terms': quotation.termsAndConditions.isNotEmpty
             ? quotation.termsAndConditions
@@ -929,10 +1123,13 @@ class PdfInvoiceService {
         'customer_trn': invoice.crNumber,
         'subtotal': invoice.subtotal.toStringAsFixed(2),
         'tax_amount': invoice.taxAmount.toStringAsFixed(2),
+        'discount': invoice.discountAmount.toStringAsFixed(2),
         'extra_charge': '0.00',
         'grand_total': invoice.grandTotal.toStringAsFixed(2),
-        'amount_in_words': invoice.amountInWordsEn,
-        'vat_in_words': '',
+        'amount_in_words': invoice.amountInWordsEn.isNotEmpty
+            ? invoice.amountInWordsEn
+            : amountToWordsEn(invoice.grandTotal, curr),
+        'vat_in_words': invoice.taxAmount > 0 ? amountToWordsEn(invoice.taxAmount, curr) : '',
         'bank_details': tpl.bankDetailsText,
         'terms': invoice.termsAndConditions.isNotEmpty
             ? invoice.termsAndConditions
