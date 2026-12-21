@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/services/pdf_invoice_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/fx_helper.dart';
 import '../../core/widgets/app_back_button.dart';
 import '../../core/widgets/action_loader.dart';
 import '../../core/widgets/date_range_filter_bar.dart';
@@ -225,12 +226,26 @@ class _LeadDetailScreenState extends State<LeadDetailScreen> {
 
     final isInterested =
         lead.status == 'QUALIFIED' || lead.status == 'COMPLETED';
-    final totalQuoted =
-        quotes.fold<double>(0.0, (sum, q) => sum + q.grandTotal);
-    final totalBilled =
-        invoices.fold<double>(0.0, (sum, i) => sum + i.grandTotal);
-    final totalDue =
-        invoices.fold<double>(0.0, (sum, i) => sum + i.balanceDue);
+    final targetCurr =
+        context.read<AuthProvider>().currentUser?.companyCurrency ?? 'INR';
+    final totalQuoted = FxHelper.sumConverted(
+      quotes,
+      targetCurr,
+      currencyOf: (q) => q.currency,
+      amountOf: (q) => q.grandTotal,
+    );
+    final totalBilled = FxHelper.sumConverted(
+      invoices,
+      targetCurr,
+      currencyOf: (i) => i.currency,
+      amountOf: (i) => i.grandTotal,
+    );
+    final totalDue = FxHelper.sumConverted(
+      invoices,
+      targetCurr,
+      currencyOf: (i) => i.currency,
+      amountOf: (i) => i.balanceDue,
+    );
 
     return AppBackground(
       preset: AppBackgroundPreset.cleanEnterprise,

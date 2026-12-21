@@ -5,7 +5,7 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from apps.companies.models import Company
 from apps.accounts.models import (
     Team, EmployeeProfile, Invitation, Department,
-    AttendanceRecord, FieldVisit, CustomRole,
+    AttendanceRecord, FieldVisit, FieldShop, CustomRole,
     SectionDelegation, PermissionAuditLog,
 )
 from apps.accounts.region_utils import resolve_request_country
@@ -432,6 +432,44 @@ class FieldVisitSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'user', 'attendance', 'created_at']
 
+class FieldShopSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.SerializerMethodField()
+    crm_status = serializers.SerializerMethodField()
+    visit_history = serializers.SerializerMethodField()
+
+    class Meta:
+        model = FieldShop
+        fields = [
+            'id', 'shop_name', 'client_phone', 'address', 'notes',
+            'latitude', 'longitude', 'visit_count', 'last_visited_at',
+            'created_by', 'created_by_name',
+            'converted_lead', 'converted_customer', 'crm_status',
+            'visit_history', 'created_at',
+        ]
+        read_only_fields = [
+            'id', 'visit_count', 'last_visited_at', 'created_by',
+            'converted_lead', 'converted_customer', 'created_at',
+        ]
+
+    def get_created_by_name(self, obj):
+        if not obj.created_by:
+            return ''
+        return obj.created_by.full_name or obj.created_by.email
+
+    def get_crm_status(self, obj):
+        if obj.converted_customer_id:
+            return 'CUSTOMER'
+        if obj.converted_lead_id:
+            return 'LEAD'
+        return 'VISITED'
+
+    def get_visit_history(self, obj):
+        history_map = self.context.get('visit_history_map')
+        if history_map is not None:
+            return history_map.get((obj.shop_name or '').strip().lower(), [])
+        return []
+
+
 class AttendanceRecordSerializer(serializers.ModelSerializer):
     user_name = serializers.CharField(source='user.full_name', read_only=True)
     user_email = serializers.CharField(source='user.email', read_only=True)
@@ -447,8 +485,10 @@ class AttendanceRecordSerializer(serializers.ModelSerializer):
             'department', 'department_name', 'matched_branch', 'matched_branch_name',
             'date', 'tracking_mode',
             'check_in_time', 'check_in_lat', 'check_in_lng', 'check_in_address',
+            'check_in_shop_name', 'check_in_client_phone',
             'check_in_distance_meters', 'check_in_in_geofence',
             'check_out_time', 'check_out_lat', 'check_out_lng', 'check_out_address',
+            'check_out_shop_name', 'check_out_client_phone',
             'check_out_distance_meters', 'check_out_in_geofence',
             'working_hours', 'status', 'notes', 'field_visits', 'created_at'
         ]

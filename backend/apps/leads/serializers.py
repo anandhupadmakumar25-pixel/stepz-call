@@ -205,16 +205,27 @@ class CustomerSerializer(serializers.ModelSerializer):
         ]
 
     def get_quotations_count(self, obj):
-        return obj.quotations.count()
+        return obj.quotations.filter(is_deleted=False).count()
 
     def get_invoices_count(self, obj):
-        return obj.invoices.count()
+        return obj.invoices.exclude(payment_status='CANCELLED').count()
+
+    def _sum_invoices_fx(self, obj, prop_name):
+        from apps.billing.fx_utils import convert_amount, get_fx_rates
+        target_currency = self.context.get('target_currency') or (obj.company.currency if obj.company else 'INR') or 'INR'
+        rates = self.context.get('fx_rates') or get_fx_rates()
+        total = 0.0
+        for inv in obj.invoices.exclude(payment_status='CANCELLED'):
+            amt = float(getattr(inv, prop_name, 0) or 0)
+            curr = (inv.currency or target_currency).strip().upper()
+            total += convert_amount(amt, curr, target_currency, rates)
+        return round(total, 2)
 
     def get_total_invoiced(self, obj):
-        return float(sum((inv.grand_total or 0) for inv in obj.invoices.all()))
+        return self._sum_invoices_fx(obj, 'net_invoiced')
 
     def get_total_paid(self, obj):
-        return float(sum((inv.amount_paid or 0) for inv in obj.invoices.all()))
+        return self._sum_invoices_fx(obj, 'net_collected')
 
     def get_balance_due(self, obj):
-        return max(0.0, self.get_total_invoiced(obj) - self.get_total_paid(obj))
+        return self._sum_invoices_fx(obj, 'balance_due')

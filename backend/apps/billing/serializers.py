@@ -34,6 +34,7 @@ class QuotationSerializer(serializers.ModelSerializer):
     lead_name = serializers.CharField(source='lead.full_name', read_only=True, default='')
     branch_name = serializers.CharField(source='branch.name', read_only=True, default='')
     approved_by_name = serializers.CharField(source='approved_by.full_name', read_only=True, default='')
+    deleted_by_name = serializers.CharField(source='deleted_by.full_name', read_only=True, default='')
 
     class Meta:
         model = Quotation
@@ -46,19 +47,29 @@ class QuotationSerializer(serializers.ModelSerializer):
             'total_cost', 'gross_margin', 'hide_cost_in_pdf',
             'notes', 'terms_and_conditions', 'status',
             'approved_by', 'approved_by_name', 'approved_at', 'rejection_reason',
+            'is_deleted', 'deleted_by', 'deleted_by_name', 'deleted_at', 'delete_reason',
             'template', 'template_snapshot',
             'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'branch_name', 'created_by', 'created_by_name', 'created_by_phone', 'approved_by', 'approved_by_name', 'approved_at', 'date', 'created_at', 'updated_at']
+        read_only_fields = [
+            'id', 'branch_name', 'created_by', 'created_by_name', 'created_by_phone',
+            'approved_by', 'approved_by_name', 'approved_at',
+            'is_deleted', 'deleted_by', 'deleted_by_name', 'deleted_at', 'delete_reason',
+            'date', 'created_at', 'updated_at'
+        ]
 
 
 class InvoiceSerializer(serializers.ModelSerializer):
     invoice_number = serializers.CharField(required=False, allow_blank=True, default='')
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True, default='')
     created_by_phone = serializers.CharField(source='created_by.phone', read_only=True, default='')
+    cancelled_by_name = serializers.CharField(source='cancelled_by.full_name', read_only=True, default='')
+    refunded_by_name = serializers.CharField(source='refunded_by.full_name', read_only=True, default='')
     quotation_number = serializers.CharField(source='quotation.quotation_number', read_only=True, default='')
     branch_name = serializers.CharField(source='branch.name', read_only=True, default='')
     balance_due = serializers.FloatField(read_only=True)
+    net_collected = serializers.FloatField(read_only=True)
+    net_invoiced = serializers.FloatField(read_only=True)
 
     class Meta:
         model = Invoice
@@ -70,12 +81,23 @@ class InvoiceSerializer(serializers.ModelSerializer):
             'items', 'custom_columns', 'subtotal', 'tax_amount', 'discount_amount', 'grand_total',
             'total_cost', 'gross_margin', 'hide_cost_in_pdf',
             'amount_in_words_en', 'amount_in_words_ar',
-            'amount_paid', 'balance_due', 'payment_status', 'payment_mode',
+            'amount_paid', 'balance_due', 'net_collected', 'net_invoiced',
+            'payment_status', 'payment_mode',
             'payment_reference', 'payment_notes', 'notes', 'terms_and_conditions',
             'template', 'template_snapshot',
+            'cancelled_by', 'cancelled_by_name', 'cancelled_at', 'cancel_reason',
+            'refunded_amount', 'refund_mode', 'refund_reference', 'refund_reason',
+            'refunded_at', 'refunded_by', 'refunded_by_name',
             'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'branch_name', 'created_by', 'created_by_name', 'created_by_phone', 'date', 'balance_due', 'created_at', 'updated_at']
+        read_only_fields = [
+            'id', 'branch_name', 'created_by', 'created_by_name', 'created_by_phone', 'date',
+            'balance_due', 'net_collected', 'net_invoiced',
+            'cancelled_by', 'cancelled_by_name', 'cancelled_at', 'cancel_reason',
+            'refunded_amount', 'refund_mode', 'refund_reference', 'refund_reason',
+            'refunded_at', 'refunded_by', 'refunded_by_name',
+            'created_at', 'updated_at'
+        ]
 
 
 class ReceiptVoucherSerializer(serializers.ModelSerializer):

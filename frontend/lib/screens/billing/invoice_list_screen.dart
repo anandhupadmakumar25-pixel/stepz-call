@@ -57,6 +57,556 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
     );
   }
 
+  Future<void> _confirmCancelInvoice(InvoiceModel invoice) async {
+    final reasonCtrl = TextEditingController();
+    bool deleteLinkedQuote = false;
+    final hasLinkedQuote = (invoice.quotationId ?? '').isNotEmpty;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          title: Row(
+            children: [
+              const Icon(Icons.cancel_outlined, color: Color(0xFFDC2626), size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Cancel Bill ${invoice.invoiceNumber}?',
+                  style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                ),
+              ),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'This unpaid bill will be marked as CANCELLED and deducted from Total Invoiced, Pending Dues, and Reports.',
+                  style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF475569), height: 1.4),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: reasonCtrl,
+                  maxLines: 2,
+                  style: GoogleFonts.inter(fontSize: 12.5),
+                  decoration: InputDecoration(
+                    labelText: 'Cancel Reason (Optional)',
+                    hintText: 'e.g. Converted by mistake, wrong customer...',
+                    isDense: true,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+                if (hasLinkedQuote) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: CheckboxListTile(
+                      value: deleteLinkedQuote,
+                      onChanged: (v) => setDlgState(() => deleteLinkedQuote = v ?? false),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(
+                        'Also move linked Quotation (${invoice.quotationNumber.isNotEmpty ? invoice.quotationNumber : "Ref"}) to Deleted History',
+                        style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF0F172A)),
+                      ),
+                      subtitle: Text(
+                        deleteLinkedQuote
+                            ? 'Linked quotation will be soft-deleted into Deleted History.'
+                            : 'Leave unchecked to revert linked quotation back to SENT.',
+                        style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Keep Bill'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text('Cancel Bill', style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirmed != true || !mounted) return;
+
+    final bp = context.read<BillingProvider>();
+    final ok = await bp.cancelInvoice(
+      invoiceId: invoice.id,
+      reason: reason,
+      deleteQuotation: deleteLinkedQuote,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? (hasLinkedQuote
+                  ? (deleteLinkedQuote
+                      ? 'Bill cancelled and linked quotation moved to Deleted History.'
+                      : 'Bill cancelled and linked quotation reverted to SENT.')
+                  : 'Bill cancelled and deducted from totals.')
+              : (bp.errorMessage ?? 'Failed to cancel bill.'),
+        ),
+        backgroundColor: ok ? const Color(0xFF059669) : const Color(0xFFDC2626),
+      ),
+    );
+    if (ok) _loadData();
+  }
+
+  Future<void> _showRefundInvoiceDialog(InvoiceModel invoice) async {
+    final maxRefundable = (invoice.amountPaid - invoice.refundedAmount).clamp(0.0, double.infinity);
+    final sym = PlanModel.getSymbolForCurrency(invoice.currency);
+    final amountCtrl = TextEditingController(text: maxRefundable.toStringAsFixed(2));
+    final refCtrl = TextEditingController();
+    final reasonCtrl = TextEditingController();
+    String selectedMode = 'Bank Transfer';
+    String? errMsg;
+    bool submitting = false;
+
+    final okResult = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          title: Row(
+            children: [
+              const Icon(Icons.currency_exchange_rounded, color: Color(0xFFD97706), size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Issue Refund — ${invoice.invoiceNumber}',
+                  style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                ),
+              ),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.35)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Paid: $sym ${invoice.amountPaid.toStringAsFixed(2)}  •  Refunded: $sym ${invoice.refundedAmount.toStringAsFixed(2)}',
+                          style: GoogleFonts.robotoMono(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF92400E)),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Max Refundable: $sym ${maxRefundable.toStringAsFixed(2)} (deducted from Total Invoiced & Earnings)',
+                          style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF78350F)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: amountCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (_) => setDlgState(() => errMsg = null),
+                    style: GoogleFonts.robotoMono(fontSize: 13.5, fontWeight: FontWeight.w700),
+                    decoration: InputDecoration(
+                      labelText: 'Refund Amount ($sym) *',
+                      isDense: true,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedMode,
+                    decoration: InputDecoration(
+                      labelText: 'Refund Mode',
+                      isDense: true,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    items: const ['Bank Transfer', 'Cash', 'UPI', 'Card', 'Cheque']
+                        .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                        .toList(),
+                    onChanged: (v) => setDlgState(() => selectedMode = v ?? 'Bank Transfer'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: refCtrl,
+                    style: GoogleFonts.inter(fontSize: 12.5),
+                    decoration: InputDecoration(
+                      labelText: 'Reference / Transaction ID (Optional)',
+                      isDense: true,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: reasonCtrl,
+                    maxLines: 2,
+                    onChanged: (_) => setDlgState(() => errMsg = null),
+                    style: GoogleFonts.inter(fontSize: 12.5),
+                    decoration: InputDecoration(
+                      labelText: 'Refund Reason *',
+                      hintText: 'e.g. Order cancelled, item returned, price adjustment...',
+                      isDense: true,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  if (errMsg != null) ...[
+                    const SizedBox(height: 8),
+                    Text(errMsg!, style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w600, color: const Color(0xFFDC2626))),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFD97706),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
+                      if (amt <= 0) {
+                        setDlgState(() => errMsg = 'Enter a valid refund amount greater than 0.');
+                        return;
+                      }
+                      if (amt > maxRefundable + 0.01) {
+                        setDlgState(() => errMsg = 'Cannot exceed max refundable amount ($sym ${maxRefundable.toStringAsFixed(2)}).');
+                        return;
+                      }
+                      if (reasonCtrl.text.trim().isEmpty) {
+                        setDlgState(() => errMsg = 'Please enter a refund reason.');
+                        return;
+                      }
+                      setDlgState(() {
+                        submitting = true;
+                        errMsg = null;
+                      });
+                      final bp = context.read<BillingProvider>();
+                      final ok = await bp.refundInvoice(
+                        invoiceId: invoice.id,
+                        amount: amt,
+                        refundMode: selectedMode,
+                        refundReference: refCtrl.text,
+                        refundReason: reasonCtrl.text,
+                      );
+                      if (!ctx.mounted) return;
+                      if (ok) {
+                        Navigator.pop(ctx, true);
+                      } else {
+                        setDlgState(() {
+                          submitting = false;
+                          errMsg = bp.errorMessage ?? 'Failed to record refund.';
+                        });
+                      }
+                    },
+              child: Text(submitting ? 'Processing...' : 'Confirm Refund', style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    amountCtrl.dispose();
+    refCtrl.dispose();
+    reasonCtrl.dispose();
+    if (okResult == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Refund recorded and deducted from total earnings.'),
+          backgroundColor: Color(0xFF059669),
+        ),
+      );
+      _loadData();
+    }
+  }
+
+  Future<void> _confirmAndDeleteQuotation(QuotationModel quote) async {
+    final reasonCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Row(
+          children: [
+            const Icon(Icons.delete_outline_rounded, color: Color(0xFFDC2626), size: 22),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Delete Quotation ${quote.quotationNumber}?',
+                style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'This quotation for "${quote.customerName}" will be moved to Deleted History (it can be restored later).',
+              style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF475569)),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reasonCtrl,
+              maxLines: 2,
+              style: GoogleFonts.inter(fontSize: 12.5),
+              decoration: InputDecoration(
+                labelText: 'Reason for deletion (optional)',
+                hintText: 'e.g. Duplicate quotation or client cancelled',
+                isDense: true,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('Cancel', style: GoogleFonts.inter(color: const Color(0xFF64748B), fontWeight: FontWeight.w600)),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            icon: const Icon(Icons.delete_rounded, size: 16),
+            label: Text('Delete', style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700)),
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirmed != true || !mounted) return;
+
+    final provider = context.read<BillingProvider>();
+    final ok = await provider.deleteQuotation(quote.id, reason: reason);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ok
+            ? 'Quotation ${quote.quotationNumber} moved to Deleted History.'
+            : (provider.errorMessage ?? 'Could not delete quotation.')),
+        backgroundColor: ok ? const Color(0xFF059669) : const Color(0xFFDC2626),
+      ),
+    );
+    if (ok) _loadData();
+  }
+
+  Future<void> _showDeletedQuotationsDialog() async {
+    final provider = context.read<BillingProvider>();
+    await provider.fetchDeletedQuotations();
+    if (!mounted) return;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => Consumer<BillingProvider>(
+        builder: (context, bp, _) {
+          final deleted = bp.deletedQuotations;
+          return Dialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720, maxHeight: 580),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Row(
+                            children: [
+                              const Icon(Icons.history_rounded, color: Color(0xFFDC2626), size: 22),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'Deleted Quotations History (${deleted.length})',
+                                  style: GoogleFonts.inter(fontSize: 15.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 20),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 16),
+                    Expanded(
+                      child: deleted.isEmpty
+                          ? Center(
+                              child: Text(
+                                'No deleted quotations found.',
+                                style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF64748B)),
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: deleted.length,
+                              separatorBuilder: (_, __) => const SizedBox(height: 10),
+                              itemBuilder: (_, idx) {
+                                final q = deleted[idx];
+                                final sym = PlanModel.getSymbolForCurrency(q.currency);
+                                final deletedWhen = (q.deletedAt ?? '').replaceFirst('T', ' ').split('.').first;
+                                return Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFEF2F2),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: const Color(0xFFFECACA)),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        alignment: WrapAlignment.spaceBetween,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            '${q.quotationNumber} • ${q.customerName}',
+                                            style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                                          ),
+                                          Text(
+                                            '$sym ${q.grandTotal.toStringAsFixed(2)}',
+                                            style: GoogleFonts.robotoMono(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF991B1B)),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Deleted by: ${q.deletedByName.isNotEmpty ? q.deletedByName : "Unknown"}${deletedWhen.isNotEmpty ? "  •  $deletedWhen" : ""}',
+                                        style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w600, color: const Color(0xFFB91C1C)),
+                                      ),
+                                      if (q.createdByName.isNotEmpty)
+                                        Text(
+                                          'Created by: ${q.createdByName}  •  Status: ${q.status}',
+                                          style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                                        ),
+                                      if (q.deleteReason.isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Reason: ${q.deleteReason}',
+                                          style: GoogleFonts.inter(fontSize: 11.5, fontStyle: FontStyle.italic, color: const Color(0xFF334155)),
+                                        ),
+                                      ],
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        children: [
+                                          OutlinedButton.icon(
+                                            style: OutlinedButton.styleFrom(
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                              side: const BorderSide(color: Color(0xFFCBD5E1)),
+                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                            ),
+                                            icon: const Icon(Icons.visibility_outlined, size: 14, color: Color(0xFF475569)),
+                                            label: Text('View', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF475569))),
+                                            onPressed: () {
+                                              showDialog(
+                                                context: context,
+                                                builder: (_) => QuotationDetailDialog(quotation: q),
+                                              );
+                                            },
+                                          ),
+                                          ElevatedButton.icon(
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor: const Color(0xFF059669),
+                                              foregroundColor: Colors.white,
+                                              elevation: 0,
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                            ),
+                                            icon: const Icon(Icons.restore_rounded, size: 14),
+                                            label: Text('Restore', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
+                                            onPressed: () async {
+                                              final restored = await bp.restoreQuotation(q.id);
+                                              if (!mounted) return;
+                                              ScaffoldMessenger.of(this.context).showSnackBar(
+                                                SnackBar(
+                                                  content: Text(restored != null
+                                                      ? 'Quotation ${q.quotationNumber} restored.'
+                                                      : (bp.errorMessage ?? 'Could not restore quotation.')),
+                                                  backgroundColor: restored != null ? const Color(0xFF059669) : const Color(0xFFDC2626),
+                                                ),
+                                              );
+                                              if (restored != null) _loadData();
+                                            },
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   void _printQuotationWithBranding(QuotationModel quotation) {
     final authUser = context.read<AuthProvider>().currentUser;
     final comp = context.read<CompanyProvider>().activeCompanyDetail;
@@ -402,7 +952,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                           ? [
                               _buildKpiCard(
                                 title: isTelecaller ? 'My Quotes Value' : 'Total Quotes Value',
-                                value: '$sym ${(kpi?.quotationsFxText.isNotEmpty == true ? (kpi?.totalQuotationValue ?? totalQuoteVal) : totalQuoteVal).toStringAsFixed(2)}',
+                                value: '$sym ${(kpi?.totalQuotationValue ?? totalQuoteVal).toStringAsFixed(2)}',
                                 subtitle: '${quotes.length} quotations',
                                 icon: Icons.request_quote_rounded,
                                 accentColor: const Color(0xFF059669),
@@ -598,6 +1148,16 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                                       setState(() => _selectedInvoiceStatus = val);
                                       _loadData();
                                     }, const Color(0xFF059669)),
+                                    const SizedBox(width: 8),
+                                    _buildFilterPill('REFUNDED', 'Refunded', _selectedInvoiceStatus, (val) {
+                                      setState(() => _selectedInvoiceStatus = val);
+                                      _loadData();
+                                    }, const Color(0xFFEA580C)),
+                                    const SizedBox(width: 8),
+                                    _buildFilterPill('CANCELLED', 'Cancelled', _selectedInvoiceStatus, (val) {
+                                      setState(() => _selectedInvoiceStatus = val);
+                                      _loadData();
+                                    }, const Color(0xFF64748B)),
                                   ]
                                 : [
                                     _buildFilterPill('ALL', 'All', _selectedQuoteStatus, (val) {
@@ -624,6 +1184,42 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                                       setState(() => _selectedQuoteStatus = val);
                                       _loadData();
                                     }, const Color(0xFF059669)),
+                                    if (context.watch<AuthProvider>().currentUser?.hasPermission('quotations.delete') == true) ...[
+                                      const SizedBox(width: 10),
+                                      Container(
+                                        width: 1,
+                                        height: 22,
+                                        color: const Color(0xFFE2E8F0),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      InkWell(
+                                        onTap: _showDeletedQuotationsDialog,
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFEF2F2),
+                                            borderRadius: BorderRadius.circular(8),
+                                            border: Border.all(color: const Color(0xFFFECACA)),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.delete_sweep_outlined, size: 15, color: Color(0xFFDC2626)),
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                'Deleted History',
+                                                style: GoogleFonts.inter(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: const Color(0xFFB91C1C),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ],
                           ),
                         );
@@ -895,26 +1491,55 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
   }
 
   Widget _buildInvoiceCard(InvoiceModel invoice, bool isMobile) {
+    final authUser = context.read<AuthProvider>().currentUser;
+    final canCancelInvoice = authUser?.isSuperAdmin == true ||
+        authUser?.isCompanyAdmin == true ||
+        (authUser?.hasPermission('invoices.cancel') == true);
+    final canRefundInvoice = authUser?.isSuperAdmin == true ||
+        authUser?.isCompanyAdmin == true ||
+        (authUser?.hasPermission('invoices.refund') == true);
+
     final isPaid = invoice.paymentStatus == 'PAID';
     final isPartial = invoice.paymentStatus == 'PARTIAL';
+    final isCancelled = invoice.paymentStatus == 'CANCELLED';
+    final isRefunded = invoice.paymentStatus == 'REFUNDED';
+    final isPartRefunded = invoice.paymentStatus == 'PARTIALLY_REFUNDED';
+    final canRecordPay = !isPaid && !isCancelled && !isRefunded && !isPartRefunded;
+    final showCancelBtn = canCancelInvoice && !isCancelled && invoice.amountPaid <= 0;
+    final showRefundBtn = canRefundInvoice && !isCancelled && (invoice.amountPaid - invoice.refundedAmount) > 0.01;
 
     Color badgeBg = isPaid
         ? const Color(0xFFD1FAE5)
         : isPartial
             ? const Color(0xFFFEF3C7)
-            : const Color(0xFFFEE2E2);
+            : isCancelled
+                ? const Color(0xFFF1F5F9)
+                : (isRefunded || isPartRefunded)
+                    ? const Color(0xFFFFEDD5)
+                    : const Color(0xFFFEE2E2);
 
     Color badgeFg = isPaid
-        ? const Color(0xFF2563EB)
+        ? const Color(0xFF047857)
         : isPartial
             ? const Color(0xFFB45309)
-            : const Color(0xFFB91C1C);
+            : isCancelled
+                ? const Color(0xFF475569)
+                : (isRefunded || isPartRefunded)
+                    ? const Color(0xFFC2410C)
+                    : const Color(0xFFB91C1C);
+
+    final statusDisplay = isPartRefunded ? 'PARTIALLY REFUNDED' : invoice.paymentStatus;
+    final currSym = PlanModel.getSymbolForCurrency(invoice.currency);
 
     return GlassCard(
       blur: 16,
-      opacity: 0.95,
+      opacity: isCancelled ? 0.8 : 0.95,
       borderRadius: BorderRadius.circular(16),
-      borderColor: const Color(0xFFE2E8F0),
+      borderColor: isCancelled
+          ? const Color(0xFFCBD5E1)
+          : (isRefunded || isPartRefunded)
+              ? const Color(0xFFFDBA74)
+              : const Color(0xFFE2E8F0),
       padding: EdgeInsets.all(isMobile ? 14 : 18),
       child: Column(
         children: [
@@ -928,7 +1553,11 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  isPaid ? Icons.check_circle_rounded : Icons.receipt_rounded,
+                  isCancelled
+                      ? Icons.cancel_rounded
+                      : (isRefunded || isPartRefunded)
+                          ? Icons.currency_exchange_rounded
+                          : (isPaid ? Icons.check_circle_rounded : Icons.receipt_rounded),
                   color: badgeFg,
                   size: isMobile ? 18 : 22,
                 ),
@@ -945,13 +1574,18 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                       children: [
                         Text(
                           invoice.invoiceNumber,
-                          style: GoogleFonts.robotoMono(fontSize: isMobile ? 13.5 : 15, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                          style: GoogleFonts.robotoMono(
+                            fontSize: isMobile ? 13.5 : 15,
+                            fontWeight: FontWeight.w800,
+                            color: isCancelled ? const Color(0xFF64748B) : const Color(0xFF0F172A),
+                            decoration: isCancelled ? TextDecoration.lineThrough : null,
+                          ),
                         ),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
                           decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(6)),
                           child: Text(
-                            invoice.paymentStatus,
+                            statusDisplay,
                             style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w800, color: badgeFg),
                           ),
                         ),
@@ -998,11 +1632,29 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                       style: GoogleFonts.inter(fontSize: 7.5, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB)),
                     ),
                   ),
-                  Text('${PlanModel.getSymbolForCurrency(invoice.currency)} ${invoice.grandTotal.toStringAsFixed(2)}', style: GoogleFonts.robotoMono(fontSize: isMobile ? 14 : 16, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))),
+                  Text(
+                    '$currSym ${invoice.grandTotal.toStringAsFixed(2)}',
+                    style: GoogleFonts.robotoMono(
+                      fontSize: isMobile ? 14 : 16,
+                      fontWeight: FontWeight.w800,
+                      color: isCancelled ? const Color(0xFF94A3B8) : const Color(0xFF0F172A),
+                      decoration: isCancelled ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
                   const SizedBox(height: 2),
-                  if (invoice.balanceDue > 0)
+                  if (isCancelled)
                     Text(
-                      'Due: ${PlanModel.getSymbolForCurrency(invoice.currency)} ${invoice.balanceDue.toStringAsFixed(2)}',
+                      'Voided / Excluded',
+                      style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w700, color: const Color(0xFF64748B)),
+                    )
+                  else if (invoice.refundedAmount > 0)
+                    Text(
+                      'Refunded: $currSym ${invoice.refundedAmount.toStringAsFixed(2)}',
+                      style: GoogleFonts.robotoMono(fontSize: isMobile ? 10.5 : 11.5, fontWeight: FontWeight.w700, color: const Color(0xFFC2410C)),
+                    )
+                  else if (invoice.balanceDue > 0)
+                    Text(
+                      'Due: $currSym ${invoice.balanceDue.toStringAsFixed(2)}',
                       style: GoogleFonts.robotoMono(fontSize: isMobile ? 11 : 12, fontWeight: FontWeight.w700, color: const Color(0xFFDC2626)),
                     )
                   else
@@ -1014,6 +1666,38 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
               ),
             ],
           ),
+          if (isCancelled && (invoice.cancelReason.isNotEmpty || invoice.cancelledByName.isNotEmpty)) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Text(
+                'Cancelled${invoice.cancelledByName.isNotEmpty ? " by ${invoice.cancelledByName}" : ""}${invoice.cancelReason.isNotEmpty ? " • Reason: ${invoice.cancelReason}" : ""}',
+                style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF475569)),
+              ),
+            ),
+          ],
+          if (invoice.refundedAmount > 0) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF7ED),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFFDBA74)),
+              ),
+              child: Text(
+                'Refunded $currSym ${invoice.refundedAmount.toStringAsFixed(2)} (${invoice.refundMode.isNotEmpty ? invoice.refundMode : "Refund"})${invoice.refundedByName.isNotEmpty ? " by ${invoice.refundedByName}" : ""}${invoice.refundReason.isNotEmpty ? " • ${invoice.refundReason}" : ""}',
+                style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF9A3412)),
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           const Divider(color: Color(0xFFF1F5F9), height: 1),
           const SizedBox(height: 10),
@@ -1081,7 +1765,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                             },
                           ),
                         ),
-                        if (!isPaid) ...[
+                        if (canRecordPay) ...[
                           const SizedBox(width: 8),
                           Expanded(
                             child: ElevatedButton.icon(
@@ -1105,6 +1789,41 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                         ],
                       ],
                     ),
+                    if (showCancelBtn || showRefundBtn) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          if (showCancelBtn)
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(vertical: 8),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  side: const BorderSide(color: Color(0xFFFECACA)),
+                                  backgroundColor: const Color(0xFFFEF2F2),
+                                ),
+                                icon: const Icon(Icons.cancel_outlined, size: 14, color: Color(0xFFDC2626)),
+                                label: Text('Cancel Bill', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFFDC2626))),
+                                onPressed: () => _confirmCancelInvoice(invoice),
+                              ),
+                            ),
+                          if (showRefundBtn)
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(vertical: 8),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  side: const BorderSide(color: Color(0xFFFDBA74)),
+                                  backgroundColor: const Color(0xFFFFF7ED),
+                                ),
+                                icon: const Icon(Icons.currency_exchange_rounded, size: 14, color: Color(0xFFC2410C)),
+                                label: Text('Refund', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFFC2410C))),
+                                onPressed: () => _showRefundInvoiceDialog(invoice),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
                 )
               : Row(
@@ -1131,6 +1850,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                     ),
                     Wrap(
                       spacing: 8,
+                      runSpacing: 6,
                       children: [
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
@@ -1157,7 +1877,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                             ).then((_) => _loadData());
                           },
                         ),
-                        if (!isPaid)
+                        if (canRecordPay)
                           ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: const Color(0xFF10B981),
@@ -1174,6 +1894,30 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                                 builder: (_) => RecordPaymentDialog(invoice: invoice),
                               ).then((_) => _loadData());
                             },
+                          ),
+                        if (showCancelBtn)
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                              side: const BorderSide(color: Color(0xFFFECACA)),
+                              backgroundColor: const Color(0xFFFEF2F2),
+                            ),
+                            icon: const Icon(Icons.cancel_outlined, size: 15, color: Color(0xFFDC2626)),
+                            label: Text('Cancel Bill', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFFDC2626))),
+                            onPressed: () => _confirmCancelInvoice(invoice),
+                          ),
+                        if (showRefundBtn)
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                              side: const BorderSide(color: Color(0xFFFDBA74)),
+                              backgroundColor: const Color(0xFFFFF7ED),
+                            ),
+                            icon: const Icon(Icons.currency_exchange_rounded, size: 15, color: Color(0xFFC2410C)),
+                            label: Text('Refund', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFFC2410C))),
+                            onPressed: () => _showRefundInvoiceDialog(invoice),
                           ),
                       ],
                     ),
@@ -1481,6 +2225,19 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                                 onPressed: () => _handleConvertQuotation(quote),
                               ),
                             ),
+                          if (context.watch<AuthProvider>().currentUser?.hasPermission('quotations.delete') == true) ...[
+                            const SizedBox(width: 6),
+                            IconButton(
+                              tooltip: 'Delete Quotation',
+                              style: IconButton.styleFrom(
+                                backgroundColor: const Color(0xFFFEF2F2),
+                                side: const BorderSide(color: Color(0xFFFCA5A5)),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                              ),
+                              icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Color(0xFFDC2626)),
+                              onPressed: () => _confirmAndDeleteQuotation(quote),
+                            ),
+                          ],
                         ],
                       ],
                     ),
@@ -1570,6 +2327,18 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                               icon: const Icon(Icons.receipt_long_rounded, size: 15),
                               label: Text('Convert to Fixed Bill', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
                               onPressed: () => _handleConvertQuotation(quote),
+                            ),
+                          if (context.watch<AuthProvider>().currentUser?.hasPermission('quotations.delete') == true)
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                side: const BorderSide(color: Color(0xFFFCA5A5)),
+                                backgroundColor: const Color(0xFFFEF2F2),
+                              ),
+                              icon: const Icon(Icons.delete_outline_rounded, size: 15, color: Color(0xFFDC2626)),
+                              label: Text('Delete', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFFDC2626))),
+                              onPressed: () => _confirmAndDeleteQuotation(quote),
                             ),
                         ],
                       ],

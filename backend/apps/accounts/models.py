@@ -506,6 +506,8 @@ class AttendanceRecord(TenantModel):
     check_in_lat = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
     check_in_lng = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
     check_in_address = models.CharField(max_length=255, blank=True)
+    check_in_shop_name = models.CharField(max_length=200, blank=True, default='')
+    check_in_client_phone = models.CharField(max_length=32, blank=True, default='')
     check_in_distance_meters = models.FloatField(null=True, blank=True)
     check_in_in_geofence = models.BooleanField(default=False)
 
@@ -514,6 +516,8 @@ class AttendanceRecord(TenantModel):
     check_out_lat = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
     check_out_lng = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
     check_out_address = models.CharField(max_length=255, blank=True)
+    check_out_shop_name = models.CharField(max_length=200, blank=True, default='')
+    check_out_client_phone = models.CharField(max_length=32, blank=True, default='')
     check_out_distance_meters = models.FloatField(null=True, blank=True)
     check_out_in_geofence = models.BooleanField(default=False)
 
@@ -548,8 +552,47 @@ class FieldVisit(TenantModel):
     class Meta:
         ordering = ['visited_at']
 
+
+class FieldShop(TenantModel):
+    """
+    Auto-saved shop / client directory populated when Field Staff check in or out,
+    enabling fast search & auto-fill on repeat visits.
+    """
+    shop_name = models.CharField(max_length=200, db_index=True)
+    client_phone = models.CharField(max_length=32, blank=True, default='')
+    address = models.CharField(max_length=500, blank=True, default='')
+    latitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_field_shops',
+    )
+    visit_count = models.PositiveIntegerField(default=1)
+    last_visited_at = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(blank=True, default='')
+    converted_lead = models.ForeignKey(
+        'leads.Lead',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='source_field_shops',
+    )
+    converted_customer = models.ForeignKey(
+        'leads.Customer',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='source_field_shops',
+    )
+
+    class Meta:
+        ordering = ['-last_visited_at', 'shop_name']
+
     def __str__(self):
-        return f"{self.user.full_name} visited {self.place_name} at {self.visited_at}"
+        return f"{self.shop_name} ({self.client_phone or 'No Phone'})"
 
 class Invitation(TimeStampedModel):
     company = models.ForeignKey(

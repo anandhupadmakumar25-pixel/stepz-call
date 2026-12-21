@@ -6,10 +6,13 @@ class AttendanceProvider extends ChangeNotifier {
   AttendanceModel? _todayAttendance;
   bool _isCheckedIn = false;
   bool _isCheckedOut = false;
+  String _trackingMode = 'GEOFENCE';
+  String _departmentName = '';
   String? _shiftEndTime;
   int _sessionsTodayCount = 0;
   double _totalHoursToday = 0.0;
   List<FieldVisitModel> _todayVisits = [];
+  List<FieldShopModel> _fieldShops = [];
 
   List<AttendanceModel> _adminRecords = [];
   Map<String, dynamic> _adminSummary = {
@@ -27,10 +30,14 @@ class AttendanceProvider extends ChangeNotifier {
   AttendanceModel? get todayAttendance => _todayAttendance;
   bool get isCheckedIn => _isCheckedIn;
   bool get isCheckedOut => _isCheckedOut;
+  String get trackingMode => _trackingMode;
+  bool get isFieldStaff => _trackingMode == 'FIELD_STAFF' || (_todayAttendance?.isFieldStaffMode ?? false);
+  String get departmentName => _departmentName.isNotEmpty ? _departmentName : (_todayAttendance?.departmentName ?? '');
   String? get shiftEndTime => _shiftEndTime;
   int get sessionsTodayCount => _sessionsTodayCount;
   double get totalHoursToday => _totalHoursToday;
   List<FieldVisitModel> get todayVisits => _todayVisits;
+  List<FieldShopModel> get fieldShops => _fieldShops;
 
   List<AttendanceModel> get adminRecords => _adminRecords;
   Map<String, dynamic> get adminSummary => _adminSummary;
@@ -42,6 +49,8 @@ class AttendanceProvider extends ChangeNotifier {
       final res = await ApiClient.get('/accounts/attendance/today/');
       _isCheckedIn = res['checked_in'] == true;
       _isCheckedOut = res['checked_out'] == true;
+      _trackingMode = (res['tracking_mode']?.toString() ?? 'GEOFENCE').toUpperCase();
+      _departmentName = res['department_name']?.toString() ?? '';
       _shiftEndTime = res['shift_end_time']?.toString();
       _sessionsTodayCount = (res['sessions_today_count'] as num?)?.toInt() ?? 0;
       _totalHoursToday = (res['total_hours_today'] as num?)?.toDouble() ?? 0.0;
@@ -56,10 +65,189 @@ class AttendanceProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<List<FieldShopModel>> fetchFieldShops({
+    String search = '',
+    String status = 'ALL',
+  }) async {
+    try {
+      final params = <String>[];
+      final q = search.trim();
+      if (q.isNotEmpty) params.add('search=${Uri.encodeQueryComponent(q)}');
+      if (status.isNotEmpty && status != 'ALL') {
+        params.add('status=${Uri.encodeQueryComponent(status)}');
+      }
+      final query = params.isNotEmpty ? '?${params.join('&')}' : '';
+      final res = await ApiClient.get('/accounts/attendance/field-shops/$query');
+      final list = res is List ? res : (res['results'] ?? []);
+      _fieldShops = list
+          .map<FieldShopModel>((e) => FieldShopModel.fromJson(e as Map<String, dynamic>))
+          .toList();
+      notifyListeners();
+      return _fieldShops;
+    } catch (_) {
+      return _fieldShops;
+    }
+  }
+
+  Future<bool> createFieldShop({
+    required String shopName,
+    String clientPhone = '',
+    String address = '',
+    String notes = '',
+  }) async {
+    _errorMessage = null;
+    try {
+      final res = await ApiClient.post('/accounts/attendance/field-shops/', {
+        'shop_name': shopName.trim(),
+        'client_phone': clientPhone.trim(),
+        'address': address.trim(),
+        'notes': notes.trim(),
+      });
+      final created = FieldShopModel.fromJson(res as Map<String, dynamic>);
+      _fieldShops = [created, ..._fieldShops];
+      notifyListeners();
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> updateFieldShop({
+    required String shopId,
+    required String shopName,
+    String clientPhone = '',
+    String address = '',
+    String notes = '',
+  }) async {
+    _errorMessage = null;
+    try {
+      final res = await ApiClient.patch('/accounts/attendance/field-shops/$shopId/', {
+        'shop_name': shopName.trim(),
+        'client_phone': clientPhone.trim(),
+        'address': address.trim(),
+        'notes': notes.trim(),
+      });
+      final updated = FieldShopModel.fromJson(res as Map<String, dynamic>);
+      final idx = _fieldShops.indexWhere((s) => s.id == shopId);
+      if (idx != -1) {
+        final prevHistory = _fieldShops[idx].visitHistory;
+        _fieldShops[idx] = FieldShopModel(
+          id: updated.id,
+          shopName: updated.shopName,
+          clientPhone: updated.clientPhone,
+          address: updated.address,
+          notes: updated.notes,
+          latitude: updated.latitude,
+          longitude: updated.longitude,
+          visitCount: updated.visitCount,
+          lastVisitedAt: updated.lastVisitedAt,
+          createdByName: updated.createdByName,
+          convertedLeadId: updated.convertedLeadId,
+          convertedCustomerId: updated.convertedCustomerId,
+          crmStatus: updated.crmStatus,
+          visitHistory: updated.visitHistory.isNotEmpty ? updated.visitHistory : prevHistory,
+        );
+      }
+      notifyListeners();
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> deleteFieldShop(String shopId) async {
+    _errorMessage = null;
+    try {
+      await ApiClient.delete('/accounts/attendance/field-shops/$shopId/');
+      _fieldShops.removeWhere((s) => s.id == shopId);
+      notifyListeners();
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> convertFieldShop({
+    required String shopId,
+    required String target, // 'lead' or 'customer'
+    required String shopName,
+    required String clientPhone,
+    String address = '',
+    String email = '',
+    String notes = '',
+    String? branchId,
+  }) async {
+    _errorMessage = null;
+    try {
+      final res = await ApiClient.post('/accounts/attendance/field-shops/$shopId/convert/', {
+        'target': target,
+        'shop_name': shopName.trim(),
+        'client_phone': clientPhone.trim(),
+        'address': address.trim(),
+        'email': email.trim(),
+        'notes': notes.trim(),
+        if (branchId != null && branchId.isNotEmpty) 'branch_id': branchId,
+      });
+      if (res is Map && res['shop'] is Map) {
+        final updated = FieldShopModel.fromJson(res['shop'] as Map<String, dynamic>);
+        final idx = _fieldShops.indexWhere((s) => s.id == shopId);
+        if (idx != -1) {
+          final prevHistory = _fieldShops[idx].visitHistory;
+          _fieldShops[idx] = FieldShopModel(
+            id: updated.id,
+            shopName: updated.shopName,
+            clientPhone: updated.clientPhone,
+            address: updated.address,
+            notes: updated.notes,
+            latitude: updated.latitude,
+            longitude: updated.longitude,
+            visitCount: updated.visitCount,
+            lastVisitedAt: updated.lastVisitedAt,
+            createdByName: updated.createdByName,
+            convertedLeadId: updated.convertedLeadId,
+            convertedCustomerId: updated.convertedCustomerId,
+            crmStatus: updated.crmStatus,
+            visitHistory: updated.visitHistory.isNotEmpty ? updated.visitHistory : prevHistory,
+          );
+        }
+      }
+      notifyListeners();
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
   Future<bool> checkIn({
     double? latitude,
     double? longitude,
     String address = '',
+    String shopName = '',
+    String clientPhone = '',
     String notes = '',
     double? accuracy,
     bool isMocked = false,
@@ -73,6 +261,8 @@ class AttendanceProvider extends ChangeNotifier {
         'latitude': latitude,
         'longitude': longitude,
         'address': address,
+        'shop_name': shopName,
+        'client_phone': clientPhone,
         'notes': notes,
         if (accuracy != null) 'accuracy': accuracy,
         'is_mocked': isMocked,
@@ -100,6 +290,8 @@ class AttendanceProvider extends ChangeNotifier {
     double? latitude,
     double? longitude,
     String address = '',
+    String shopName = '',
+    String clientPhone = '',
     String notes = '',
   }) async {
     _isLoading = true;
@@ -111,6 +303,8 @@ class AttendanceProvider extends ChangeNotifier {
         'latitude': latitude,
         'longitude': longitude,
         'address': address,
+        'shop_name': shopName,
+        'client_phone': clientPhone,
         'notes': notes,
       });
       _todayAttendance = AttendanceModel.fromJson(res as Map<String, dynamic>);

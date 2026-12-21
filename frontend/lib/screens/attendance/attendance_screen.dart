@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/glass/glass_card.dart';
 import '../../core/widgets/glass/gradient_button.dart';
@@ -17,6 +18,8 @@ import '../../providers/auth_provider.dart';
 import '../../core/widgets/stepz_punch_widget.dart';
 import '../../core/services/location_service.dart';
 import '../../models/attendance_model.dart';
+import 'employee_attendance_detail_screen.dart';
+import 'visited_shops_tab.dart';
 
 class AttendanceScreen extends StatefulWidget {
   final int initialTabIndex;
@@ -35,14 +38,21 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   String _filterDepartment = 'ALL';
   String _filterStatus = 'ALL';
   DateTime _selectedDate = DateTime.now();
+  late final bool _hasTeamBoardTab;
 
   @override
   void initState() {
     super.initState();
+    final authUser = context.read<AuthProvider>().currentUser;
+    _hasTeamBoardTab = authUser?.isSuperAdmin == true ||
+        authUser?.isCompanyAdmin == true ||
+        authUser?.isManager == true ||
+        (authUser?.hasPermission('attendance.view_team_board') == true);
+    final tabCount = _hasTeamBoardTab ? 3 : 2;
     _tabController = TabController(
-      length: 2,
+      length: tabCount,
       vsync: this,
-      initialIndex: widget.initialTabIndex.clamp(0, 1),
+      initialIndex: widget.initialTabIndex.clamp(0, tabCount - 1),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refreshAll();
@@ -52,6 +62,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   void _refreshAll() {
     final attP = context.read<AttendanceProvider>();
     attP.fetchTodayStatus();
+    attP.fetchFieldShops();
     context.read<LeadProvider>().fetchBranches();
     context.read<DepartmentProvider>().fetchDepartments();
 
@@ -361,10 +372,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   Widget build(BuildContext context) {
     final authUser = context.watch<AuthProvider>().currentUser;
     final isMobile = ResponsiveLayout.isMobile(context);
-    final canViewTeamBoard = authUser?.isSuperAdmin == true ||
-        authUser?.isCompanyAdmin == true ||
-        authUser?.isManager == true ||
-        (authUser?.hasPermission('attendance.view_team_board') == true);
+    final canViewTeamBoard = _hasTeamBoardTab;
 
     final nowFormatted = DateFormat('EEEE, MMMM d, yyyy').format(DateTime.now());
 
@@ -430,52 +438,50 @@ class _AttendanceScreenState extends State<AttendanceScreen>
               ),
               const SizedBox(height: 16),
 
-              if (canViewTeamBoard) ...[
-                // Tab Bar
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.glassBorder),
-                  ),
-                  padding: const EdgeInsets.all(5),
-                  child: TabBar(
-                    controller: _tabController,
-                    indicator: BoxDecoration(
-                      gradient: AppColors.primaryGradient,
-                      borderRadius: BorderRadius.circular(10),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.neonViolet.withValues(alpha: 0.4),
-                          blurRadius: 10,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    indicatorSize: TabBarIndicatorSize.tab,
-                    labelColor: Colors.white,
-                    unselectedLabelColor: AppColors.textSecondary,
-                    labelStyle: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700),
-                    tabs: const [
-                      Tab(text: 'MY PUNCH & FIELD VISITS'),
-                      Tab(text: 'LIVE TEAM ATTENDANCE & ROUTES'),
+              // Tab Bar
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.glassBorder),
+                ),
+                padding: const EdgeInsets.all(5),
+                child: TabBar(
+                  controller: _tabController,
+                  indicator: BoxDecoration(
+                    gradient: AppColors.primaryGradient,
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.neonViolet.withValues(alpha: 0.4),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
                     ],
                   ),
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  labelColor: Colors.white,
+                  unselectedLabelColor: AppColors.textSecondary,
+                  labelStyle: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700),
+                  tabs: [
+                    const Tab(text: 'MY PUNCH & FIELD VISITS'),
+                    if (canViewTeamBoard) const Tab(text: 'LIVE TEAM ATTENDANCE'),
+                    const Tab(text: 'VISITED SHOPS'),
+                  ],
                 ),
-                const SizedBox(height: 16),
-              ],
+              ),
+              const SizedBox(height: 16),
 
               // Content Area
               Expanded(
-                child: canViewTeamBoard
-                    ? TabBarView(
-                        controller: _tabController,
-                        children: [
-                          _buildMyPunchView(authUser, isMobile),
-                          _buildTeamBoardView(isMobile),
-                        ],
-                      )
-                    : _buildMyPunchView(authUser, isMobile),
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildMyPunchView(authUser, isMobile),
+                    if (canViewTeamBoard) _buildTeamBoardView(isMobile),
+                    const VisitedShopsTab(),
+                  ],
+                ),
               ),
             ],
           ),
@@ -484,12 +490,95 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     );
   }
 
+  Future<void> _openMapLocation(double lat, double lng) async {
+    final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=$lat,$lng');
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  Widget _buildLocationPinRow({
+    required String label,
+    required Color accentColor,
+    required String address,
+    String shopName = '',
+    String clientPhone = '',
+    double? lat,
+    double? lng,
+  }) {
+    final hasCoords = lat != null && lng != null;
+    final cleanAddr = address.trim();
+    final cleanShop = shopName.trim();
+    final cleanPhone = clientPhone.trim();
+    if (cleanAddr.isEmpty && cleanShop.isEmpty && !hasCoords) return const SizedBox.shrink();
+    final displayAddr = cleanAddr.isNotEmpty
+        ? cleanAddr
+        : (hasCoords ? '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}' : '');
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        children: [
+          Icon(cleanShop.isNotEmpty ? Icons.storefront_rounded : Icons.location_on_rounded, size: 16, color: accentColor),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w700, color: const Color(0xFF64748B)),
+                ),
+                if (cleanShop.isNotEmpty)
+                  Text(
+                    cleanPhone.isNotEmpty ? '$cleanShop  •  $cleanPhone' : cleanShop,
+                    style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                if (displayAddr.isNotEmpty)
+                  Text(
+                    displayAddr,
+                    style: GoogleFonts.inter(
+                      fontSize: cleanShop.isNotEmpty ? 10.5 : 11,
+                      fontWeight: cleanShop.isNotEmpty ? FontWeight.w500 : FontWeight.w600,
+                      color: cleanShop.isNotEmpty ? const Color(0xFF475569) : const Color(0xFF0F172A),
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
+          ),
+          if (hasCoords) ...[
+            const SizedBox(width: 8),
+            TextButton.icon(
+              onPressed: () => _openMapLocation(lat, lng),
+              icon: const Icon(Icons.map_outlined, size: 14),
+              label: Text('Map', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFF2563EB),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildMyPunchView(dynamic user, bool isMobile) {
     final attP = context.watch<AttendanceProvider>();
-    final today = attP.todayAttendance;
     final isCheckedIn = attP.isCheckedIn;
     final isCheckedOut = attP.isCheckedOut;
-    final isFieldStaff = today?.isFieldStaffMode ?? false;
+    final isFieldStaff = attP.isFieldStaff;
 
     return SingleChildScrollView(
       child: Column(
@@ -538,7 +627,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
                           style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
                         ),
                         Text(
-                          '${user?.role ?? 'EMPLOYEE'} • ${today?.departmentName.isNotEmpty == true ? today!.departmentName : 'General'}',
+                          '${user?.role ?? 'EMPLOYEE'} • ${attP.departmentName.isNotEmpty ? attP.departmentName : 'General'}',
                           style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF64748B)),
                         ),
                       ],
@@ -852,7 +941,16 @@ class _AttendanceScreenState extends State<AttendanceScreen>
 
                             return InkWell(
                               borderRadius: BorderRadius.circular(16),
-                              onTap: () => _showEmployeePunchDetailsDialog(sessions),
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => EmployeeAttendanceDetailScreen(
+                                      sessions: sessions,
+                                    ),
+                                  ),
+                                );
+                              },
                               child: GlassCard(
                                 blur: 18,
                                 opacity: 0.14,
@@ -1099,6 +1197,19 @@ class _AttendanceScreenState extends State<AttendanceScreen>
                                       ),
                                     ),
                                   ),
+                                if (isFieldStaff)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.neonCyan.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: AppColors.neonCyan.withValues(alpha: 0.35)),
+                                    ),
+                                    child: Text(
+                                      'Field Staff',
+                                      style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w700, color: const Color(0xFF0284C7)),
+                                    ),
+                                  ),
                                 if (rec.fieldVisits.isNotEmpty)
                                   TextButton.icon(
                                     onPressed: () {
@@ -1111,6 +1222,25 @@ class _AttendanceScreenState extends State<AttendanceScreen>
                                   ),
                               ],
                             ),
+                            _buildLocationPinRow(
+                              label: 'PUNCH-IN SHOP & LOCATION',
+                              accentColor: const Color(0xFF059669),
+                              shopName: rec.checkInShopName,
+                              clientPhone: rec.checkInClientPhone,
+                              address: rec.checkInAddress,
+                              lat: rec.checkInLat,
+                              lng: rec.checkInLng,
+                            ),
+                            if (rec.checkOutTime != null)
+                              _buildLocationPinRow(
+                                label: 'PUNCH-OUT SHOP & LOCATION',
+                                accentColor: const Color(0xFFDC2626),
+                                shopName: rec.checkOutShopName,
+                                clientPhone: rec.checkOutClientPhone,
+                                address: rec.checkOutAddress,
+                                lat: rec.checkOutLat,
+                                lng: rec.checkOutLng,
+                              ),
                             if (rec.earlyCheckoutReason.isNotEmpty) ...[
                               const SizedBox(height: 8),
                               Container(

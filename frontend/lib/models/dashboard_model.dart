@@ -6,6 +6,7 @@ class DashboardKpis {
   final int callsLoggedToday;
   final int callsLoggedTotal;
   final int completedLeads;
+  final int totalCustomers;
   final int scheduledCallbacks;
   final int completedCallbacks;
   final int overdueCallbacks;
@@ -22,6 +23,7 @@ class DashboardKpis {
     this.callsLoggedToday = 0,
     this.callsLoggedTotal = 0,
     this.completedLeads = 0,
+    this.totalCustomers = 0,
     this.scheduledCallbacks = 0,
     this.completedCallbacks = 0,
     this.overdueCallbacks = 0,
@@ -40,6 +42,7 @@ class DashboardKpis {
       callsLoggedToday: json['calls_logged_today'] ?? 0,
       callsLoggedTotal: json['calls_logged_total'] ?? 0,
       completedLeads: json['completed_leads'] ?? 0,
+      totalCustomers: json['total_customers'] ?? 0,
       scheduledCallbacks: json['scheduled_callbacks'] ?? 0,
       completedCallbacks: json['completed_callbacks'] ?? 0,
       overdueCallbacks: json['overdue_callbacks'] ?? 0,

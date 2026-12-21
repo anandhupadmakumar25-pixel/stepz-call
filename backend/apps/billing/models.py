@@ -138,6 +138,18 @@ class Quotation(TenantModel):
     )
     template_snapshot = models.JSONField(default=dict, blank=True)
 
+    # Soft-delete audit trail
+    is_deleted = models.BooleanField(default=False, db_index=True)
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='deleted_quotations',
+    )
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    delete_reason = models.TextField(blank=True, default='')
+
     class Meta:
         ordering = ['-created_at']
 
@@ -150,6 +162,8 @@ class Invoice(TenantModel):
         ('PENDING', 'Pending Payment'),
         ('PARTIAL', 'Partially Paid'),
         ('PAID', 'Fully Paid'),
+        ('PARTIALLY_REFUNDED', 'Partially Refunded'),
+        ('REFUNDED', 'Refunded'),
         ('CANCELLED', 'Cancelled'),
     ]
 
@@ -237,12 +251,51 @@ class Invoice(TenantModel):
     )
     template_snapshot = models.JSONField(default=dict, blank=True)
 
+    # Cancellation / Void audit (for accidental unpaid bills)
+    cancelled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='cancelled_invoices',
+    )
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    cancel_reason = models.TextField(blank=True, default='')
+
+    # Refund tracking (full or partial refunds on paid bills)
+    refunded_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    refund_mode = models.CharField(max_length=50, blank=True, default='')
+    refund_reference = models.CharField(max_length=100, blank=True, default='')
+    refund_reason = models.TextField(blank=True, default='')
+    refunded_at = models.DateTimeField(null=True, blank=True)
+    refunded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='refunded_invoices',
+    )
+
     class Meta:
         ordering = ['-created_at']
 
     @property
     def balance_due(self):
+        if self.payment_status in ('CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED'):
+            return 0.0
         return max(0.0, float(self.grand_total) - float(self.amount_paid))
+
+    @property
+    def net_collected(self):
+        if self.payment_status == 'CANCELLED':
+            return 0.0
+        return max(0.0, float(self.amount_paid) - float(self.refunded_amount))
+
+    @property
+    def net_invoiced(self):
+        if self.payment_status == 'CANCELLED':
+            return 0.0
+        return max(0.0, float(self.grand_total) - float(self.refunded_amount))
 
     def save(self, *args, **kwargs):
         if not self.amount_in_words_en and self.grand_total:

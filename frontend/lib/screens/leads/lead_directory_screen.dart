@@ -46,7 +46,6 @@ class _LeadDirectoryScreenState extends State<LeadDirectoryScreen> {
     'BUSY',
     'NO_ANSWER',
     'INTERESTED',
-    'COMPLETED',
     'NOT_INTERESTED',
     'BLOCKED',
   ];

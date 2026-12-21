@@ -128,6 +128,10 @@ class QuotationModel {
   final String? approvedByName;
   final String? approvedAt;
   final String rejectionReason;
+  final bool isDeleted;
+  final String deletedByName;
+  final String? deletedAt;
+  final String deleteReason;
   final String? templateId;
   final Map<String, dynamic> templateSnapshot;
   final String createdAt;
@@ -172,6 +176,10 @@ class QuotationModel {
     this.approvedByName,
     this.approvedAt,
     this.rejectionReason = '',
+    this.isDeleted = false,
+    this.deletedByName = '',
+    this.deletedAt,
+    this.deleteReason = '',
     this.templateId,
     this.templateSnapshot = const {},
     required this.createdAt,
@@ -339,6 +347,10 @@ class QuotationModel {
       approvedByName: json['approved_by_name']?.toString(),
       approvedAt: json['approved_at']?.toString(),
       rejectionReason: json['rejection_reason']?.toString() ?? '',
+      isDeleted: json['is_deleted'] == true,
+      deletedByName: json['deleted_by_name']?.toString() ?? '',
+      deletedAt: json['deleted_at']?.toString(),
+      deleteReason: json['delete_reason']?.toString() ?? '',
       templateId: json['template']?.toString(),
       templateSnapshot: (json['template_snapshot'] as Map<String, dynamic>?) ?? const {},
       createdAt: json['created_at']?.toString() ?? json['createdAt']?.toString() ?? '',

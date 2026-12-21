@@ -46,6 +46,8 @@ class InvoiceModel {
 
   final double amountPaid;
   final double balanceDue;
+  final double netCollected;
+  final double netInvoiced;
   final String paymentStatus;
   final String paymentMode;
   final String paymentReference;
@@ -54,6 +56,15 @@ class InvoiceModel {
   final String termsAndConditions;
   final String? templateId;
   final Map<String, dynamic> templateSnapshot;
+  final String cancelledByName;
+  final String? cancelledAt;
+  final String cancelReason;
+  final double refundedAmount;
+  final String refundMode;
+  final String refundReference;
+  final String refundReason;
+  final String? refundedAt;
+  final String refundedByName;
   final String createdAt;
   final String updatedAt;
 
@@ -95,6 +106,8 @@ class InvoiceModel {
     this.amountInWordsAr = '',
     this.amountPaid = 0.0,
     this.balanceDue = 0.0,
+    this.netCollected = 0.0,
+    this.netInvoiced = 0.0,
     this.paymentStatus = 'PENDING',
     this.paymentMode = '',
     this.paymentReference = '',
@@ -103,6 +116,15 @@ class InvoiceModel {
     this.termsAndConditions = '',
     this.templateId,
     this.templateSnapshot = const {},
+    this.cancelledByName = '',
+    this.cancelledAt,
+    this.cancelReason = '',
+    this.refundedAmount = 0.0,
+    this.refundMode = '',
+    this.refundReference = '',
+    this.refundReason = '',
+    this.refundedAt,
+    this.refundedByName = '',
     required this.createdAt,
     this.updatedAt = '',
   });
@@ -183,6 +205,8 @@ class InvoiceModel {
       amountInWordsAr: json['amount_in_words_ar']?.toString() ?? json['amountInWordsAr']?.toString() ?? '',
       amountPaid: parseNum(json['amount_paid'] ?? json['amountPaid']),
       balanceDue: parseNum(json['balance_due'] ?? json['balanceDue']),
+      netCollected: parseNum(json['net_collected'] ?? json['netCollected']),
+      netInvoiced: parseNum(json['net_invoiced'] ?? json['netInvoiced']),
       paymentStatus: json['payment_status']?.toString() ?? json['paymentStatus']?.toString() ?? 'PENDING',
       paymentMode: json['payment_mode']?.toString() ?? json['paymentMode']?.toString() ?? '',
       paymentReference: json['payment_reference']?.toString() ?? json['paymentReference']?.toString() ?? '',
@@ -191,6 +215,15 @@ class InvoiceModel {
       termsAndConditions: json['terms_and_conditions']?.toString() ?? json['termsAndConditions']?.toString() ?? '',
       templateId: json['template']?.toString(),
       templateSnapshot: (json['template_snapshot'] as Map<String, dynamic>?) ?? const {},
+      cancelledByName: json['cancelled_by_name']?.toString() ?? '',
+      cancelledAt: json['cancelled_at']?.toString(),
+      cancelReason: json['cancel_reason']?.toString() ?? '',
+      refundedAmount: parseNum(json['refunded_amount'] ?? json['refundedAmount']),
+      refundMode: json['refund_mode']?.toString() ?? '',
+      refundReference: json['refund_reference']?.toString() ?? '',
+      refundReason: json['refund_reason']?.toString() ?? '',
+      refundedAt: json['refunded_at']?.toString(),
+      refundedByName: json['refunded_by_name']?.toString() ?? '',
       createdAt: json['created_at']?.toString() ?? json['createdAt']?.toString() ?? '',
       updatedAt: json['updated_at']?.toString() ?? json['updatedAt']?.toString() ?? '',
     );

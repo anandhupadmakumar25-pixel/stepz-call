@@ -9,6 +9,7 @@ import '../../core/widgets/glass/app_background.dart';
 import '../../core/widgets/glass/glass_card.dart';
 import '../../core/widgets/glass/gradient_button.dart';
 import '../../core/services/pdf_invoice_service.dart';
+import '../../core/utils/fx_helper.dart';
 import '../../core/utils/region_detector.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../models/lead_model.dart';
@@ -172,6 +173,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
   String _currency = 'INR';
   bool _showMarginAnalysis = true; // Toggle for CST & margin columns in table
   bool _hideCostInPdf = true; // Checkbox toggle for customer PDF export
+  bool _includeTermsInInvoice = false; // Toggle for Terms & Conditions on Bill/Invoice
   String? _errorMessage;
 
   final List<String> _customColumns = [];
@@ -282,10 +284,16 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
           ? existingNotes
           : (lead?.notes.isNotEmpty == true ? 'Regarding: ${lead!.notes}' : ''),
     );
+    final snapTerms = editQ?.templateSnapshot['defaults'] is Map
+        ? (editQ!.templateSnapshot['defaults']['terms_and_conditions']?.toString() ?? '')
+        : (editI?.templateSnapshot['defaults'] is Map
+            ? (editI!.templateSnapshot['defaults']['terms_and_conditions']?.toString() ?? '')
+            : '');
     final existingTerms = editQ?.termsAndConditions.isNotEmpty == true
         ? editQ!.termsAndConditions
-        : (editI?.termsAndConditions.isNotEmpty == true ? editI!.termsAndConditions : '');
+        : (editI?.termsAndConditions.isNotEmpty == true ? editI!.termsAndConditions : snapTerms);
     _termsController = TextEditingController(text: existingTerms);
+    _includeTermsInInvoice = editI?.termsAndConditions.isNotEmpty == true;
     final double savedTotalDisc = editQ?.discountAmount ?? editI?.discountAmount ?? 0.0;
     final double savedItemDisc = (editQ?.items ?? editI?.items ?? const <QuotationItemModel>[])
         .where((it) => !it.isSectionTitle)
@@ -577,9 +585,13 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     if (filled.isNotEmpty) {
       snap['filled_fields'] = filled;
     }
-    if (_bankDetailsController.text.trim().isNotEmpty) {
+    if (_bankDetailsController.text.trim().isNotEmpty || _termsController.text.trim().isNotEmpty || _createAsInvoice) {
       final defs = Map<String, dynamic>.from((snap['defaults'] as Map?) ?? {});
-      defs['bank_details_text'] = _bankDetailsController.text.trim();
+      if (_bankDetailsController.text.trim().isNotEmpty) {
+        defs['bank_details_text'] = _bankDetailsController.text.trim();
+      }
+      defs['terms_and_conditions'] =
+          (_createAsInvoice && !_includeTermsInInvoice) ? '' : _termsController.text.trim();
       snap['defaults'] = defs;
     }
     if (snap['canvas_elements'] is List) {
@@ -710,6 +722,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
       if (savedTpl != null) {
         setState(() {
           _selectedTemplateId = savedTpl!.id;
+          _selectedTemplateSnapshot = savedTpl.layout.toJson();
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -1506,7 +1519,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
       'gross_margin': _calculatedGrossMargin,
       'hide_cost_in_pdf': _hideCostInPdf,
       'notes': _notesController.text.trim(),
-      'terms_and_conditions': _termsController.text.trim(),
+      'terms_and_conditions': _includeTermsInInvoice ? _termsController.text.trim() : '',
       'payment_status': widget.invoiceToEdit?.paymentStatus ?? 'PENDING',
     };
 
@@ -1755,6 +1768,36 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     );
   }
 
+  Widget _buildResponsiveFields(
+    List<Widget> fields, {
+    required bool isCompact,
+    List<int>? flexes,
+  }) {
+    if (isCompact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (int i = 0; i < fields.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            fields[i],
+          ],
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (int i = 0; i < fields.length; i++) ...[
+          if (i > 0) const SizedBox(width: 10),
+          Expanded(
+            flex: (flexes != null && i < flexes.length) ? flexes[i] : 1,
+            child: fields[i],
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final products = context.watch<BillingProvider>().products;
@@ -1928,13 +1971,17 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                   child: LayoutBuilder(
                     builder: (ctx, bodyConstraints) {
                       final isSplit = bodyConstraints.maxWidth >= 960;
+                      final isCompactForm = bodyConstraints.maxWidth < 680;
                       final formScroll = SingleChildScrollView(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                         // Customer Details Section Header & Lead Search Bar
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
                               'Customer Details',
@@ -2007,7 +2054,10 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                 TextButton.icon(
                                   onPressed: _clearSelectedLead,
                                   icon: const Icon(Icons.swap_horiz_rounded, size: 16, color: Color(0xFF16A34A)),
-                                  label: Text('Change / Search Another', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF16A34A))),
+                                  label: Text(
+                                    isCompactForm ? 'Change' : 'Change / Search Another',
+                                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF16A34A)),
+                                  ),
                                 ),
                               ],
                             ),
@@ -2083,62 +2133,243 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                           },
                         ),
                         // Customer & Commercial Metadata - Row 1
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 3,
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Expanded(
-                                    child: _buildInput(
-                                      label: 'Customer / Company Name *',
-                                      controller: _nameController,
-                                      icon: Icons.business_outlined,
-                                      validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
-                                    ),
+                        _buildResponsiveFields(
+                          isCompact: isCompactForm,
+                          flexes: const [3, 2, 2],
+                          [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Expanded(
+                                  child: _buildInput(
+                                    label: 'Customer / Company Name *',
+                                    controller: _nameController,
+                                    icon: Icons.business_outlined,
+                                    validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
                                   ),
-                                  const SizedBox(width: 6),
-                                  Tooltip(
-                                    message: 'Pick Existing Customer',
-                                    child: InkWell(
-                                      onTap: _openCustomerPickerDialog,
-                                      borderRadius: BorderRadius.circular(10),
-                                      child: Container(
-                                        height: 40,
-                                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFEFF6FF),
-                                          borderRadius: BorderRadius.circular(10),
-                                          border: Border.all(color: const Color(0xFFBFDBFE)),
-                                        ),
-                                        child: const Icon(Icons.person_search_rounded, size: 18, color: Color(0xFF1D4ED8)),
+                                ),
+                                const SizedBox(width: 6),
+                                Tooltip(
+                                  message: 'Pick Existing Customer',
+                                  child: InkWell(
+                                    onTap: _openCustomerPickerDialog,
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Container(
+                                      height: 40,
+                                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFEFF6FF),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(color: const Color(0xFFBFDBFE)),
                                       ),
+                                      child: const Icon(Icons.person_search_rounded, size: 18, color: Color(0xFF1D4ED8)),
                                     ),
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              flex: 2,
-                              child: _buildInput(
-                                label: 'Phone Number *',
-                                controller: _phoneController,
-                                icon: Icons.phone_outlined,
-                                keyboardType: TextInputType.phone,
-                                validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
-                              ),
+                            _buildInput(
+                              label: 'Phone Number *',
+                              controller: _phoneController,
+                              icon: Icons.phone_outlined,
+                              keyboardType: TextInputType.phone,
+                              validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              flex: 2,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Currency', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF475569))),
-                                  const SizedBox(height: 5),
-                                  Container(
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Currency', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF475569))),
+                                const SizedBox(height: 5),
+                                Container(
+                                  height: 42,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                                  ),
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<String>(
+                                      value: _currency,
+                                      isExpanded: true,
+                                      style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)),
+                                      items: const [
+                                        DropdownMenuItem(value: 'QAR', child: Text('QAR (ر.ق)')),
+                                        DropdownMenuItem(value: 'AED', child: Text('AED (د.إ)')),
+                                        DropdownMenuItem(value: 'SAR', child: Text('SAR (ر.س)')),
+                                        DropdownMenuItem(value: 'OMR', child: Text('OMR (ر.ع.)')),
+                                        DropdownMenuItem(value: 'KWD', child: Text('KWD (د.ك)')),
+                                        DropdownMenuItem(value: 'BHD', child: Text('BHD (د.ب)')),
+                                        DropdownMenuItem(value: 'INR', child: Text('INR (₹)')),
+                                        DropdownMenuItem(value: 'USD', child: Text('USD (\$)')),
+                                        DropdownMenuItem(value: 'EUR', child: Text('EUR (€)')),
+                                        DropdownMenuItem(value: 'GBP', child: Text('GBP (£)')),
+                                      ],
+                                      onChanged: (val) {
+                                        if (val != null) setState(() => _currency = val);
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+
+                        // Row 2: Contact Person, Location, Email, Customer TRN
+                        _buildResponsiveFields(
+                          isCompact: isCompactForm,
+                          flexes: const [2, 2, 2, 2],
+                          [
+                            _buildInput(
+                              label: 'Contact Person',
+                              controller: _contactPersonController,
+                              icon: Icons.person_outline_rounded,
+                            ),
+                            _buildInput(
+                              label: 'Location / City',
+                              controller: _locationController,
+                              icon: Icons.location_city_outlined,
+                            ),
+                            _buildInput(
+                              label: 'Email',
+                              controller: _emailController,
+                              icon: Icons.email_outlined,
+                            ),
+                            _buildInput(
+                              label: 'Customer TRN / Tax ID',
+                              controller: _crNumberController,
+                              icon: Icons.badge_outlined,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+
+                        // Row 3: Sales Rep (Editable + Staff Picker), Branch, Billing Address, Valid Until
+                        _buildResponsiveFields(
+                          isCompact: isCompactForm,
+                          flexes: const [2, 2, 3, 2],
+                          [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Sales Representative', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF475569))),
+                                const SizedBox(height: 5),
+                                TextFormField(
+                                  controller: _salesRepController,
+                                  style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w500, color: const Color(0xFF0F172A)),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    prefixIcon: const Icon(Icons.support_agent_outlined, size: 16, color: Color(0xFF64748B)),
+                                    suffixIcon: employees.isEmpty
+                                        ? null
+                                        : PopupMenuButton<String>(
+                                            tooltip: 'Select from staff',
+                                            icon: const Icon(Icons.arrow_drop_down_rounded, color: Color(0xFF64748B)),
+                                            onSelected: (name) {
+                                              setState(() {
+                                                _salesRepController.text = name;
+                                                final branches = context.read<LeadProvider>().branches;
+                                                final validIds = branches.map((b) => b.id).toSet();
+                                                final repBranch = _branchIdForRepName(name, employees);
+                                                if (repBranch != null && validIds.contains(repBranch)) {
+                                                  _selectedBranchId = repBranch;
+                                                } else if (branches.isEmpty) {
+                                                  _selectedBranchId = _mainBranchSentinel;
+                                                }
+                                              });
+                                            },
+                                            itemBuilder: (_) => employees
+                                                .where((e) => e['is_active'] != false)
+                                                .map((e) {
+                                                  final full = '${e['first_name'] ?? ''} ${e['last_name'] ?? ''}'.trim();
+                                                  final disp = full.isNotEmpty ? full : (e['email']?.toString() ?? 'Staff');
+                                                  return PopupMenuItem<String>(value: disp, child: Text(disp, style: GoogleFonts.inter(fontSize: 12.5)));
+                                                })
+                                                .toList(),
+                                          ),
+                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+                                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF2563EB), width: 1.5)),
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Builder(
+                              builder: (ctx) {
+                                final branches = ctx.watch<LeadProvider>().branches;
+                                final validIds = branches.map((b) => b.id).toSet();
+                                final effectiveBranchVal = branches.isEmpty
+                                    ? _mainBranchSentinel
+                                    : (validIds.contains(_selectedBranchId)
+                                        ? _selectedBranchId
+                                        : _defaultMainOrFirstBranchId(branches));
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Branch *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF475569))),
+                                    const SizedBox(height: 5),
+                                    DropdownButtonFormField<String>(
+                                      initialValue: effectiveBranchVal,
+                                      isExpanded: true,
+                                      style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600, color: const Color(0xFF0F172A)),
+                                      decoration: InputDecoration(
+                                        isDense: true,
+                                        filled: true,
+                                        fillColor: Colors.white,
+                                        prefixIcon: const Icon(Icons.store_mall_directory_outlined, size: 16, color: Color(0xFF64748B)),
+                                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+                                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF2563EB), width: 1.5)),
+                                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                      ),
+                                      items: branches.isEmpty
+                                          ? [
+                                              DropdownMenuItem<String>(
+                                                value: _mainBranchSentinel,
+                                                child: Text('Main Branch', style: GoogleFonts.inter(fontSize: 12.5)),
+                                              ),
+                                            ]
+                                          : branches
+                                              .map((b) => DropdownMenuItem<String>(
+                                                    value: b.id,
+                                                    child: Text(b.name, overflow: TextOverflow.ellipsis, style: GoogleFonts.inter(fontSize: 12.5)),
+                                                  ))
+                                              .toList(),
+                                      onChanged: branches.isEmpty
+                                          ? null
+                                          : (val) => setState(() => _selectedBranchId = val),
+                                      validator: (val) => (val == null || val.isEmpty) ? 'Required' : null,
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                            _buildInput(
+                              label: 'Billing Address',
+                              controller: _addressController,
+                              icon: Icons.location_on_outlined,
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Valid Until', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF475569))),
+                                const SizedBox(height: 5),
+                                InkWell(
+                                  onTap: () async {
+                                    final picked = await showDatePicker(
+                                      context: context,
+                                      initialDate: _validUntil ?? DateTime.now().add(const Duration(days: 15)),
+                                      firstDate: DateTime.now(),
+                                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                                    );
+                                    if (picked != null) setState(() => _validUntil = picked);
+                                  },
+                                  child: Container(
                                     height: 42,
                                     padding: const EdgeInsets.symmetric(horizontal: 10),
                                     decoration: BoxDecoration(
@@ -2146,238 +2377,22 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(color: const Color(0xFFCBD5E1)),
                                     ),
-                                    child: DropdownButtonHideUnderline(
-                                      child: DropdownButton<String>(
-                                        value: _currency,
-                                        isExpanded: true,
-                                        style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)),
-                                        items: const [
-                                          DropdownMenuItem(value: 'QAR', child: Text('QAR (ر.ق)')),
-                                          DropdownMenuItem(value: 'AED', child: Text('AED (د.إ)')),
-                                          DropdownMenuItem(value: 'SAR', child: Text('SAR (ر.س)')),
-                                          DropdownMenuItem(value: 'OMR', child: Text('OMR (ر.ع.)')),
-                                          DropdownMenuItem(value: 'KWD', child: Text('KWD (د.ك)')),
-                                          DropdownMenuItem(value: 'BHD', child: Text('BHD (د.ب)')),
-                                          DropdownMenuItem(value: 'INR', child: Text('INR (₹)')),
-                                          DropdownMenuItem(value: 'USD', child: Text('USD (\$)')),
-                                          DropdownMenuItem(value: 'EUR', child: Text('EUR (€)')),
-                                          DropdownMenuItem(value: 'GBP', child: Text('GBP (£)')),
-                                        ],
-                                        onChanged: (val) {
-                                          if (val != null) setState(() => _currency = val);
-                                        },
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-
-                        // Row 2: Contact Person, Location, Email, Customer TRN
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 2,
-                              child: _buildInput(
-                                label: 'Contact Person',
-                                controller: _contactPersonController,
-                                icon: Icons.person_outline_rounded,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              flex: 2,
-                              child: _buildInput(
-                                label: 'Location / City',
-                                controller: _locationController,
-                                icon: Icons.location_city_outlined,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              flex: 2,
-                              child: _buildInput(
-                                label: 'Email',
-                                controller: _emailController,
-                                icon: Icons.email_outlined,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              flex: 2,
-                              child: _buildInput(
-                                label: 'Customer TRN / Tax ID',
-                                controller: _crNumberController,
-                                icon: Icons.badge_outlined,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-
-                        // Row 3: Sales Rep (Editable + Staff Picker), Billing Address, Valid Until
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 2,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Sales Representative', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF475569))),
-                                  const SizedBox(height: 5),
-                                  TextFormField(
-                                    controller: _salesRepController,
-                                    style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w500, color: const Color(0xFF0F172A)),
-                                    decoration: InputDecoration(
-                                      isDense: true,
-                                      filled: true,
-                                      fillColor: Colors.white,
-                                      prefixIcon: const Icon(Icons.support_agent_outlined, size: 16, color: Color(0xFF64748B)),
-                                      suffixIcon: employees.isEmpty
-                                          ? null
-                                          : PopupMenuButton<String>(
-                                              tooltip: 'Select from staff',
-                                              icon: const Icon(Icons.arrow_drop_down_rounded, color: Color(0xFF64748B)),
-                                              onSelected: (name) {
-                                                setState(() {
-                                                  _salesRepController.text = name;
-                                                  final branches = context.read<LeadProvider>().branches;
-                                                  final validIds = branches.map((b) => b.id).toSet();
-                                                  final repBranch = _branchIdForRepName(name, employees);
-                                                  if (repBranch != null && validIds.contains(repBranch)) {
-                                                    _selectedBranchId = repBranch;
-                                                  } else if (branches.isEmpty) {
-                                                    _selectedBranchId = _mainBranchSentinel;
-                                                  }
-                                                });
-                                              },
-                                              itemBuilder: (_) => employees
-                                                  .where((e) => e['is_active'] != false)
-                                                  .map((e) {
-                                                    final full = '${e['first_name'] ?? ''} ${e['last_name'] ?? ''}'.trim();
-                                                    final disp = full.isNotEmpty ? full : (e['email']?.toString() ?? 'Staff');
-                                                    return PopupMenuItem<String>(value: disp, child: Text(disp, style: GoogleFonts.inter(fontSize: 12.5)));
-                                                  })
-                                                  .toList(),
-                                            ),
-                                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
-                                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF2563EB), width: 1.5)),
-                                      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              flex: 2,
-                              child: Builder(
-                                builder: (ctx) {
-                                  final branches = ctx.watch<LeadProvider>().branches;
-                                  final validIds = branches.map((b) => b.id).toSet();
-                                  final effectiveBranchVal = branches.isEmpty
-                                      ? _mainBranchSentinel
-                                      : (validIds.contains(_selectedBranchId)
-                                          ? _selectedBranchId
-                                          : _defaultMainOrFirstBranchId(branches));
-                                  return Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text('Branch *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF475569))),
-                                      const SizedBox(height: 5),
-                                      DropdownButtonFormField<String>(
-                                        initialValue: effectiveBranchVal,
-                                        isExpanded: true,
-                                        style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600, color: const Color(0xFF0F172A)),
-                                        decoration: InputDecoration(
-                                          isDense: true,
-                                          filled: true,
-                                          fillColor: Colors.white,
-                                          prefixIcon: const Icon(Icons.store_mall_directory_outlined, size: 16, color: Color(0xFF64748B)),
-                                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
-                                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                                          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF2563EB), width: 1.5)),
-                                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                        ),
-                                        items: branches.isEmpty
-                                            ? [
-                                                DropdownMenuItem<String>(
-                                                  value: _mainBranchSentinel,
-                                                  child: Text('Main Branch', style: GoogleFonts.inter(fontSize: 12.5)),
-                                                ),
-                                              ]
-                                            : branches
-                                                .map((b) => DropdownMenuItem<String>(
-                                                      value: b.id,
-                                                      child: Text(b.name, overflow: TextOverflow.ellipsis, style: GoogleFonts.inter(fontSize: 12.5)),
-                                                    ))
-                                                .toList(),
-                                        onChanged: branches.isEmpty
-                                            ? null
-                                            : (val) => setState(() => _selectedBranchId = val),
-                                        validator: (val) => (val == null || val.isEmpty) ? 'Required' : null,
-                                      ),
-                                    ],
-                                  );
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              flex: 3,
-                              child: _buildInput(
-                                label: 'Billing Address',
-                                controller: _addressController,
-                                icon: Icons.location_on_outlined,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              flex: 2,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Valid Until', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF475569))),
-                                  const SizedBox(height: 5),
-                                  InkWell(
-                                    onTap: () async {
-                                      final picked = await showDatePicker(
-                                        context: context,
-                                        initialDate: _validUntil ?? DateTime.now().add(const Duration(days: 15)),
-                                        firstDate: DateTime.now(),
-                                        lastDate: DateTime.now().add(const Duration(days: 365)),
-                                      );
-                                      if (picked != null) setState(() => _validUntil = picked);
-                                    },
-                                    child: Container(
-                                      height: 42,
-                                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(color: const Color(0xFFCBD5E1)),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          const Icon(Icons.calendar_today_outlined, size: 15, color: Color(0xFF2563EB)),
-                                          const SizedBox(width: 6),
-                                          Expanded(
-                                            child: Text(
-                                              _validUntil != null ? _validUntil!.toIso8601String().split('T').first : 'Select date',
-                                              style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF0F172A)),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.calendar_today_outlined, size: 15, color: Color(0xFF2563EB)),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            _validUntil != null ? _validUntil!.toIso8601String().split('T').first : 'Select date',
+                                            style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF0F172A)),
+                                            overflow: TextOverflow.ellipsis,
                                           ),
-                                        ],
-                                      ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -3017,7 +3032,9 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                                                 item.descriptionController.text = val;
                                                                 final match = products.where((p) => p.name.trim().toLowerCase() == val.trim().toLowerCase()).firstOrNull;
                                                                 if (match != null) {
-                                                                  item.rateController.text = match.unitPrice.toStringAsFixed(2);
+                                                                  final baseCurr = context.read<AuthProvider>().currentUser?.companyCurrency ?? 'INR';
+                                                                  final convertedRate = FxHelper.convert(match.unitPrice, baseCurr, _currency);
+                                                                  item.rateController.text = convertedRate.toStringAsFixed(2);
                                                                   item.taxController.text = match.taxPercent.toStringAsFixed(0);
                                                                   _onItemValuesChanged(item);
                                                                 } else {
@@ -3250,156 +3267,174 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                         ),
                         const SizedBox(height: 16),
 
-                        // Totals Summary & Notes Row
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
+                        // Totals Summary & Notes Row (Stacks vertically on mobile)
+                        _buildResponsiveFields(
+                          isCompact: isCompactForm,
+                          flexes: const [5, 4],
+                          [
                             // Notes & Terms
-                            Expanded(
-                              flex: 5,
+                            Column(
+                              children: [
+                                _buildInput(
+                                  label: 'Notes / Remarks',
+                                  controller: _notesController,
+                                  icon: Icons.notes_outlined,
+                                  maxLines: 2,
+                                ),
+                                if (_createAsInvoice) ...[
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          'Include Terms & Conditions in Bill/Invoice',
+                                          style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF475569)),
+                                        ),
+                                      ),
+                                      Switch(
+                                        value: _includeTermsInInvoice,
+                                        activeThumbColor: const Color(0xFF059669),
+                                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                        onChanged: (v) => setState(() => _includeTermsInInvoice = v),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                                if ((!_createAsInvoice && _activeTemplateLayout.isBlockVisible('terms')) ||
+                                    (_createAsInvoice && _includeTermsInInvoice)) ...[
+                                  const SizedBox(height: 10),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    alignment: WrapAlignment.spaceBetween,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
+                                      Text('Terms & Conditions', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF475569))),
+                                      TextButton.icon(
+                                        onPressed: _isSavingTerms ? null : _saveTermsToCurrentTemplate,
+                                        icon: _isSavingTerms
+                                            ? const SizedBox(
+                                                width: 12,
+                                                height: 12,
+                                                child: CircularProgressIndicator(strokeWidth: 1.8),
+                                              )
+                                            : const Icon(Icons.bookmark_added_outlined, size: 14, color: Color(0xFF2563EB)),
+                                        label: Text(
+                                          'Save to Current Template',
+                                          style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
+                                        ),
+                                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  TextFormField(
+                                    controller: _termsController,
+                                    maxLines: 3,
+                                    style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF0F172A)),
+                                    decoration: InputDecoration(
+                                      isDense: true,
+                                      filled: true,
+                                      fillColor: Colors.white,
+                                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+                                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF2563EB), width: 1.5)),
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            // Calculation Card
+                            Container(
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: const Color(0xFFE2E8F0)),
+                              ),
                               child: Column(
                                 children: [
-                                  _buildInput(
-                                    label: 'Notes / Remarks',
-                                    controller: _notesController,
-                                    icon: Icons.notes_outlined,
-                                    maxLines: 2,
-                                  ),
-                                  if (_activeTemplateLayout.isBlockVisible('terms')) ...[
-                                    const SizedBox(height: 10),
+                                  _buildSummaryRow('Selling Subtotal', '$_currency ${_calculatedSubtotal.toStringAsFixed(2)}'),
+                                  if (_showPrice) ...[
+                                    const SizedBox(height: 6),
                                     Row(
                                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                       children: [
-                                        Text('Terms & Conditions', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF475569))),
-                                        TextButton.icon(
-                                          onPressed: _isSavingTerms ? null : _saveTermsToCurrentTemplate,
-                                          icon: _isSavingTerms
-                                              ? const SizedBox(
-                                                  width: 12,
-                                                  height: 12,
-                                                  child: CircularProgressIndicator(strokeWidth: 1.8),
-                                                )
-                                              : const Icon(Icons.bookmark_added_outlined, size: 14, color: Color(0xFF2563EB)),
-                                          label: Text(
-                                            'Save to Current Template',
-                                            style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
+                                        Text(
+                                          'Discount ($_currency)',
+                                          style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600, color: const Color(0xFFDC2626)),
+                                        ),
+                                        SizedBox(
+                                          width: 110,
+                                          child: TextField(
+                                            controller: _overallDiscountController,
+                                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                            textAlign: TextAlign.right,
+                                            onChanged: (_) => setState(() {}),
+                                            style: GoogleFonts.robotoMono(fontSize: 12.5, fontWeight: FontWeight.w700, color: const Color(0xFFDC2626)),
+                                            decoration: InputDecoration(
+                                              hintText: '0.00',
+                                              isDense: true,
+                                              filled: true,
+                                              fillColor: Colors.white,
+                                              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFFCA5A5))),
+                                              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFFCA5A5))),
+                                              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFDC2626), width: 1.5)),
+                                            ),
                                           ),
-                                          style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
                                         ),
                                       ],
                                     ),
-                                    const SizedBox(height: 4),
-                                    TextFormField(
-                                      controller: _termsController,
-                                      maxLines: 3,
-                                      style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF0F172A)),
-                                      decoration: InputDecoration(
-                                        isDense: true,
-                                        filled: true,
-                                        fillColor: Colors.white,
-                                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
-                                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF2563EB), width: 1.5)),
-                                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                      ),
-                                    ),
                                   ],
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 20),
-                            // Calculation Card
-                            Expanded(
-                              flex: 4,
-                              child: Container(
-                                padding: const EdgeInsets.all(16),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF8FAFC),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                                ),
-                                child: Column(
-                                  children: [
-                                    _buildSummaryRow('Selling Subtotal', '$_currency ${_calculatedSubtotal.toStringAsFixed(2)}'),
-                                    if (_showPrice) ...[
-                                      const SizedBox(height: 6),
-                                      Row(
+                                  if (_calculatedDiscount > 0)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 6),
+                                      child: _buildSummaryRow('Total Discount', '-$_currency ${_calculatedDiscount.toStringAsFixed(2)}', textColor: const Color(0xFFDC2626)),
+                                    ),
+                                  if (_calculatedTax > 0)
+                                    _buildSummaryRow('Tax / GST', '$_currency ${_calculatedTax.toStringAsFixed(2)}'),
+                                  const Divider(color: Color(0xFFCBD5E1), height: 16),
+                                  _buildSummaryRow(
+                                    'Grand Total',
+                                    '$_currency ${_calculatedGrandTotal.toStringAsFixed(2)}',
+                                    isBold: true,
+                                    fontSize: 15,
+                                    textColor: const Color(0xFF1E3A8A),
+                                  ),
+                                  if (_showMarginAnalysis) ...[
+                                    const Divider(color: Color(0xFFCBD5E1), height: 16),
+                                    _buildSummaryRow('Total Cost (CST)', '$_currency ${_calculatedTotalCost.toStringAsFixed(2)}', textColor: const Color(0xFF64748B)),
+                                    const SizedBox(height: 4),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: _calculatedGrossMargin >= 0 ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: _calculatedGrossMargin >= 0 ? const Color(0xFF86EFAC) : const Color(0xFFFCA5A5)),
+                                      ),
+                                      child: Row(
                                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                         children: [
+                                          Text('Gross Margin', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: _calculatedGrossMargin >= 0 ? const Color(0xFF15803D) : const Color(0xFFB91C1C))),
                                           Text(
-                                            'Discount ($_currency)',
-                                            style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600, color: const Color(0xFFDC2626)),
-                                          ),
-                                          SizedBox(
-                                            width: 110,
-                                            child: TextField(
-                                              controller: _overallDiscountController,
-                                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                              textAlign: TextAlign.right,
-                                              onChanged: (_) => setState(() {}),
-                                              style: GoogleFonts.robotoMono(fontSize: 12.5, fontWeight: FontWeight.w700, color: const Color(0xFFDC2626)),
-                                              decoration: InputDecoration(
-                                                hintText: '0.00',
-                                                isDense: true,
-                                                filled: true,
-                                                fillColor: Colors.white,
-                                                contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFFCA5A5))),
-                                                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFFCA5A5))),
-                                                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFDC2626), width: 1.5)),
-                                              ),
-                                            ),
+                                            '$_currency ${_calculatedGrossMargin.toStringAsFixed(2)} (${_calculatedMarginPercent.toStringAsFixed(1)}%)',
+                                            style: GoogleFonts.robotoMono(fontSize: 12, fontWeight: FontWeight.w800, color: _calculatedGrossMargin >= 0 ? const Color(0xFF15803D) : const Color(0xFFB91C1C)),
                                           ),
                                         ],
                                       ),
-                                    ],
-                                    if (_calculatedDiscount > 0)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 6),
-                                        child: _buildSummaryRow('Total Discount', '-$_currency ${_calculatedDiscount.toStringAsFixed(2)}', textColor: const Color(0xFFDC2626)),
-                                      ),
-                                    if (_calculatedTax > 0)
-                                      _buildSummaryRow('Tax / GST', '$_currency ${_calculatedTax.toStringAsFixed(2)}'),
-                                    const Divider(color: Color(0xFFCBD5E1), height: 16),
-                                    _buildSummaryRow(
-                                      'Grand Total',
-                                      '$_currency ${_calculatedGrandTotal.toStringAsFixed(2)}',
-                                      isBold: true,
-                                      fontSize: 15,
-                                      textColor: const Color(0xFF1E3A8A),
-                                    ),
-                                    if (_showMarginAnalysis) ...[
-                                      const Divider(color: Color(0xFFCBD5E1), height: 16),
-                                      _buildSummaryRow('Total Cost (CST)', '$_currency ${_calculatedTotalCost.toStringAsFixed(2)}', textColor: const Color(0xFF64748B)),
-                                      const SizedBox(height: 4),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                        decoration: BoxDecoration(
-                                          color: _calculatedGrossMargin >= 0 ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2),
-                                          borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(color: _calculatedGrossMargin >= 0 ? const Color(0xFF86EFAC) : const Color(0xFFFCA5A5)),
-                                        ),
-                                        child: Row(
-                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Text('Gross Margin', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: _calculatedGrossMargin >= 0 ? const Color(0xFF15803D) : const Color(0xFFB91C1C))),
-                                            Text(
-                                              '$_currency ${_calculatedGrossMargin.toStringAsFixed(2)} (${_calculatedMarginPercent.toStringAsFixed(1)}%)',
-                                              style: GoogleFonts.robotoMono(fontSize: 12, fontWeight: FontWeight.w800, color: _calculatedGrossMargin >= 0 ? const Color(0xFF15803D) : const Color(0xFFB91C1C)),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      _createAsInvoice
-                                          ? '* Fixed Price Tax Invoice with dynamic tenant branding.'
-                                          : '* Estimated quote. Prices locked upon conversion to Bill.',
-                                      style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF64748B), fontStyle: FontStyle.italic),
                                     ),
                                   ],
-                                ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    _createAsInvoice
+                                        ? '* Fixed Price Tax Invoice with dynamic tenant branding.'
+                                        : '* Estimated quote. Prices locked upon conversion to Bill.',
+                                    style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF64748B), fontStyle: FontStyle.italic),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
@@ -3677,6 +3712,8 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
   }
 
   void _applyProductToRow(_LineItemEntry item, ProductModel p) {
+    final baseCurr = context.read<AuthProvider>().currentUser?.companyCurrency ?? 'INR';
+    final convertedRate = FxHelper.convert(p.unitPrice, baseCurr, _currency);
     if (p.itemCode.isNotEmpty) {
       item.itemCodeController.text = p.itemCode;
     } else if (item.itemCodeController.text.trim().isEmpty && p.id.isNotEmpty) {
@@ -3685,7 +3722,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     }
     item.descriptionController.text = p.name;
     item.itemDescriptionController.text = p.description;
-    item.rateController.text = p.unitPrice.toStringAsFixed(2);
+    item.rateController.text = convertedRate.toStringAsFixed(2);
     item.taxController.text = p.taxPercent.toStringAsFixed(0);
     _onItemValuesChanged(item);
   }
@@ -3812,19 +3849,26 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                   ),
-                                  trailing: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      Text(
-                                        '$_currency ${p.unitPrice.toStringAsFixed(2)}',
-                                        style: GoogleFonts.robotoMono(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB)),
-                                      ),
-                                      Text(
-                                        'Tap to select',
-                                        style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w600, color: const Color(0xFF2563EB)),
-                                      ),
-                                    ],
+                                  trailing: Builder(
+                                    builder: (_) {
+                                      final baseCurr = context.read<AuthProvider>().currentUser?.companyCurrency ?? 'INR';
+                                      final convPrice = FxHelper.convert(p.unitPrice, baseCurr, _currency);
+                                      final hasFx = baseCurr.trim().toUpperCase() != _currency.trim().toUpperCase();
+                                      return Column(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        crossAxisAlignment: CrossAxisAlignment.end,
+                                        children: [
+                                          Text(
+                                            '$_currency ${convPrice.toStringAsFixed(2)}',
+                                            style: GoogleFonts.robotoMono(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB)),
+                                          ),
+                                          Text(
+                                            hasFx ? '$baseCurr ${p.unitPrice.toStringAsFixed(2)}' : 'Tap to select',
+                                            style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w600, color: const Color(0xFF2563EB)),
+                                          ),
+                                        ],
+                                      );
+                                    },
                                   ),
                                   onTap: () {
                                     Navigator.pop(ctx);

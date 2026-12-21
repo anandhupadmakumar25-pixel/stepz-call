@@ -1,3 +1,117 @@
+class FieldShopVisitLog {
+  final String id;
+  final String employeeName;
+  final String date;
+  final DateTime? checkInTime;
+  final DateTime? checkOutTime;
+  final double workingHours;
+  final String status;
+  final String notes;
+  final String address;
+
+  FieldShopVisitLog({
+    required this.id,
+    required this.employeeName,
+    required this.date,
+    this.checkInTime,
+    this.checkOutTime,
+    this.workingHours = 0.0,
+    this.status = 'PRESENT',
+    this.notes = '',
+    this.address = '',
+  });
+
+  factory FieldShopVisitLog.fromJson(Map<String, dynamic> json) {
+    return FieldShopVisitLog(
+      id: json['id']?.toString() ?? '',
+      employeeName: json['employee_name']?.toString() ?? '',
+      date: json['date']?.toString() ?? '',
+      checkInTime: json['check_in_time'] != null
+          ? DateTime.tryParse(json['check_in_time'].toString())
+          : null,
+      checkOutTime: json['check_out_time'] != null
+          ? DateTime.tryParse(json['check_out_time'].toString())
+          : null,
+      workingHours: (json['working_hours'] as num?)?.toDouble() ?? 0.0,
+      status: json['status']?.toString() ?? 'PRESENT',
+      notes: json['notes']?.toString() ?? '',
+      address: json['address']?.toString() ?? '',
+    );
+  }
+}
+
+class FieldShopModel {
+  final String id;
+  final String shopName;
+  final String clientPhone;
+  final String address;
+  final String notes;
+  final double? latitude;
+  final double? longitude;
+  final int visitCount;
+  final DateTime? lastVisitedAt;
+  final String createdByName;
+  final String? convertedLeadId;
+  final String? convertedCustomerId;
+  final String crmStatus; // VISITED, LEAD, CUSTOMER
+  final List<FieldShopVisitLog> visitHistory;
+
+  FieldShopModel({
+    required this.id,
+    required this.shopName,
+    this.clientPhone = '',
+    this.address = '',
+    this.notes = '',
+    this.latitude,
+    this.longitude,
+    this.visitCount = 1,
+    this.lastVisitedAt,
+    this.createdByName = '',
+    this.convertedLeadId,
+    this.convertedCustomerId,
+    this.crmStatus = 'VISITED',
+    this.visitHistory = const [],
+  });
+
+  bool get isConvertedToLead => convertedLeadId != null && convertedLeadId!.isNotEmpty;
+  bool get isConvertedToCustomer => convertedCustomerId != null && convertedCustomerId!.isNotEmpty;
+
+  factory FieldShopModel.fromJson(Map<String, dynamic> json) {
+    double? parseCoord(dynamic val) {
+      if (val == null) return null;
+      if (val is num) return val.toDouble();
+      return double.tryParse(val.toString());
+    }
+
+    final rawHistory = json['visit_history'];
+    final historyList = rawHistory is List
+        ? rawHistory
+            .whereType<Map<String, dynamic>>()
+            .map(FieldShopVisitLog.fromJson)
+            .toList()
+        : <FieldShopVisitLog>[];
+
+    return FieldShopModel(
+      id: json['id']?.toString() ?? '',
+      shopName: json['shop_name']?.toString() ?? '',
+      clientPhone: json['client_phone']?.toString() ?? '',
+      address: json['address']?.toString() ?? '',
+      notes: json['notes']?.toString() ?? '',
+      latitude: parseCoord(json['latitude']),
+      longitude: parseCoord(json['longitude']),
+      visitCount: (json['visit_count'] as num?)?.toInt() ?? 1,
+      lastVisitedAt: json['last_visited_at'] != null
+          ? DateTime.tryParse(json['last_visited_at'].toString())
+          : null,
+      createdByName: json['created_by_name']?.toString() ?? '',
+      convertedLeadId: json['converted_lead']?.toString(),
+      convertedCustomerId: json['converted_customer']?.toString(),
+      crmStatus: json['crm_status']?.toString() ?? 'VISITED',
+      visitHistory: historyList,
+    );
+  }
+}
+
 class FieldVisitModel {
   final String id;
   final String userName;
@@ -58,12 +172,16 @@ class AttendanceModel {
   final double? checkInLat;
   final double? checkInLng;
   final String checkInAddress;
+  final String checkInShopName;
+  final String checkInClientPhone;
   final double? checkInDistanceMeters;
   final bool checkInInGeofence;
   final DateTime? checkOutTime;
   final double? checkOutLat;
   final double? checkOutLng;
   final String checkOutAddress;
+  final String checkOutShopName;
+  final String checkOutClientPhone;
   final double? checkOutDistanceMeters;
   final double workingHours;
   final String status;
@@ -84,12 +202,16 @@ class AttendanceModel {
     this.checkInLat,
     this.checkInLng,
     this.checkInAddress = '',
+    this.checkInShopName = '',
+    this.checkInClientPhone = '',
     this.checkInDistanceMeters,
     this.checkInInGeofence = false,
     this.checkOutTime,
     this.checkOutLat,
     this.checkOutLng,
     this.checkOutAddress = '',
+    this.checkOutShopName = '',
+    this.checkOutClientPhone = '',
     this.checkOutDistanceMeters,
     this.workingHours = 0.0,
     this.status = 'PRESENT',
@@ -136,12 +258,16 @@ class AttendanceModel {
       checkInLat: parseCoord(json['check_in_lat']),
       checkInLng: parseCoord(json['check_in_lng']),
       checkInAddress: json['check_in_address'] ?? '',
+      checkInShopName: json['check_in_shop_name']?.toString() ?? '',
+      checkInClientPhone: json['check_in_client_phone']?.toString() ?? '',
       checkInDistanceMeters: parseCoord(json['check_in_distance_meters']),
       checkInInGeofence: json['check_in_in_geofence'] ?? false,
       checkOutTime: parseDate(json['check_out_time']),
       checkOutLat: parseCoord(json['check_out_lat']),
       checkOutLng: parseCoord(json['check_out_lng']),
       checkOutAddress: json['check_out_address'] ?? '',
+      checkOutShopName: json['check_out_shop_name']?.toString() ?? '',
+      checkOutClientPhone: json['check_out_client_phone']?.toString() ?? '',
       checkOutDistanceMeters: parseCoord(json['check_out_distance_meters']),
       workingHours: (json['working_hours'] is num)
           ? (json['working_hours'] as num).toDouble()

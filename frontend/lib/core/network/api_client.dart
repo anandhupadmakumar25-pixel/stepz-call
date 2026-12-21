@@ -14,17 +14,13 @@ class ApiClient {
   static const String _envApiUrl = String.fromEnvironment('API_URL');
 
   static String get serverOrigin {
-    
     if (_envApiUrl.isNotEmpty) {
       return _envApiUrl.endsWith('/') ? _envApiUrl.substring(0, _envApiUrl.length - 1) : _envApiUrl;
     }
-    if (kIsWeb ||
-        defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.macOS ||
-        defaultTargetPlatform == TargetPlatform.linux) {
+    if (kDebugMode) {
       return 'http://127.0.0.1:8000';
     }
-    return 'http://192.168.1.11:8000';
+    return 'https://totaldesk.app';
   }
 
   static String get baseUrl => '$serverOrigin/api/v1';
@@ -190,16 +186,24 @@ class ApiClient {
     } else {
       String errorMessage = 'Request failed with status ${response.statusCode}';
       if (body is Map) {
-        if (body.containsKey('message') && body['message'] != null && body['message'].toString().isNotEmpty) {
+        if (body.containsKey('message') &&
+            body['message'] != null &&
+            body['message'].toString().isNotEmpty) {
           errorMessage = body['message'].toString();
-        } else if (body.containsKey('detail') && body['detail'] != null && body['detail'].toString().isNotEmpty) {
+        } else if (body.containsKey('detail') &&
+            body['detail'] != null &&
+            body['detail'].toString().isNotEmpty) {
           errorMessage = body['detail'].toString();
-        } else if (body.containsKey('error') && body['error'] != null && body['error'].toString().isNotEmpty) {
+        } else if (body.containsKey('error') &&
+            body['error'] != null &&
+            body['error'].toString().isNotEmpty) {
           errorMessage = body['error'].toString();
         } else if (body.containsKey('errors')) {
           final errs = body['errors'];
           if (errs is Map) {
-            errorMessage = errs.values.map((v) => v is List ? v.join(', ') : v.toString()).join('; ');
+            errorMessage = errs.values
+                .map((v) => v is List ? v.join(', ') : v.toString())
+                .join('; ');
           } else {
             errorMessage = errs.toString();
           }
@@ -207,8 +211,11 @@ class ApiClient {
           errorMessage = body.values.join(', ');
         }
       }
-      if (response.statusCode == 401 && (errorMessage.contains('401') || errorMessage.contains('credentials'))) {
-        errorMessage = 'Invalid email or password. Please verify your credentials.';
+      if (response.statusCode == 401 &&
+          (errorMessage.contains('401') ||
+              errorMessage.contains('credentials'))) {
+        errorMessage =
+            'Invalid email or password. Please verify your credentials.';
       }
       throw ApiException(
         errorMessage,

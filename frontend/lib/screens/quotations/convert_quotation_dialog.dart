@@ -5,6 +5,7 @@ import '../../core/services/pdf_invoice_service.dart';
 import '../../core/widgets/action_loader.dart';
 import '../../core/widgets/glass/glass_card.dart';
 import '../../core/utils/region_detector.dart';
+import '../../models/document_template_model.dart';
 import '../../models/product_model.dart';
 import '../../models/plan_model.dart';
 import '../../models/quotation_model.dart';
@@ -151,6 +152,9 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
   final List<_NegotiatedItemEntry> _items = [];
   final TextEditingController _negotiationDiscountController = TextEditingController(text: '0.00');
   final TextEditingController _notesController = TextEditingController();
+  final TextEditingController _termsController = TextEditingController();
+  bool _includeTerms = false;
+  bool _isSavingBillTerms = false;
   final DateTime _dueDate = DateTime.now().add(const Duration(days: 15));
   bool _isConverting = false;
 
@@ -159,6 +163,25 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
     super.initState();
     final q = widget.quotation;
     _notesController.text = q.notes;
+    final snapTerms = q.templateSnapshot['defaults'] is Map
+        ? (q.templateSnapshot['defaults']['terms_and_conditions']?.toString() ?? '')
+        : '';
+    _termsController.text = q.termsAndConditions.isNotEmpty ? q.termsAndConditions : snapTerms;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final bp = context.read<BillingProvider>();
+      if (bp.templates.isEmpty) {
+        await bp.fetchTemplates();
+      }
+      if (!mounted) return;
+      final defaultInvTpl = bp.defaultTemplateFor('INVOICE');
+      final savedBillTerms = defaultInvTpl?.layout.termsAndConditions.trim() ?? '';
+      if (savedBillTerms.isNotEmpty) {
+        setState(() {
+          _termsController.text = savedBillTerms;
+        });
+      }
+    });
     _showQty = q.showQty;
     _showPrice = q.showPrice;
     _showTax = q.showTax;
@@ -475,6 +498,7 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
     }
     _negotiationDiscountController.dispose();
     _notesController.dispose();
+    _termsController.dispose();
     super.dispose();
   }
 
@@ -519,6 +543,46 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
     return raw < 0 ? 0.0 : raw;
   }
 
+  Future<void> _saveBillTermsAsDefault() async {
+    if (_isSavingBillTerms) return;
+    setState(() => _isSavingBillTerms = true);
+    try {
+      final bp = context.read<BillingProvider>();
+      if (bp.templates.isEmpty) {
+        await bp.fetchTemplates();
+      }
+      final terms = _termsController.text.trim();
+      final existingTpl = bp.defaultTemplateFor('INVOICE');
+      final baseLayout = existingTpl != null
+          ? TemplateLayoutConfig.fromJson(existingTpl.layout.toJson(), docType: 'INVOICE')
+          : TemplateLayoutConfig.defaultFor('INVOICE');
+      baseLayout.termsAndConditions = terms;
+
+      DocumentTemplateModel? saved;
+      if (existingTpl != null) {
+        saved = await bp.updateTemplate(id: existingTpl.id, layout: baseLayout);
+      } else {
+        saved = await bp.createTemplate(
+          name: 'Default Invoice',
+          docType: 'INVOICE',
+          isDefault: true,
+          layout: baseLayout,
+        );
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(saved != null
+              ? 'Default Bill/Invoice Terms & Conditions saved!'
+              : (bp.errorMessage ?? 'Could not save default bill terms.')),
+          backgroundColor: saved != null ? const Color(0xFF059669) : const Color(0xFFDC2626),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isSavingBillTerms = false);
+    }
+  }
+
   Future<void> _submitConversion({bool useOriginalQuote = false, bool printAfter = false}) async {
     if (!useOriginalQuote && !(_formKey.currentState?.validate() ?? true)) {
       return;
@@ -550,6 +614,8 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
         'grand_total': q.grandTotal,
         'due_date': _dueDate.toIso8601String().split('T').first,
         'notes': q.notes,
+        'include_terms': _includeTerms,
+        'terms_and_conditions': _includeTerms ? _termsController.text.trim() : '',
       };
     } else {
       overrideData = {
@@ -569,6 +635,8 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
         'grand_total': _finalGrandTotal,
         'due_date': _dueDate.toIso8601String().split('T').first,
         'notes': _notesController.text.trim(),
+        'include_terms': _includeTerms,
+        'terms_and_conditions': _includeTerms ? _termsController.text.trim() : '',
       };
     }
 
@@ -1307,13 +1375,98 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
+                // Terms & Conditions toggle for converted Bill / Invoice
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Row(
+                              children: [
+                                const Icon(Icons.gavel_rounded, size: 16, color: Color(0xFF475569)),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Include Terms & Conditions in Bill/Invoice',
+                                    style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Switch(
+                            value: _includeTerms,
+                            activeThumbColor: const Color(0xFF059669),
+                            onChanged: (v) => setState(() => _includeTerms = v),
+                          ),
+                        ],
+                      ),
+                      if (_includeTerms) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Bill / Invoice Terms & Conditions',
+                              style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF64748B)),
+                            ),
+                            TextButton.icon(
+                              onPressed: _isSavingBillTerms ? null : _saveBillTermsAsDefault,
+                              icon: _isSavingBillTerms
+                                  ? const SizedBox(
+                                      width: 12,
+                                      height: 12,
+                                      child: CircularProgressIndicator(strokeWidth: 1.8),
+                                    )
+                                  : const Icon(Icons.bookmark_added_outlined, size: 15, color: Color(0xFF2563EB)),
+                              label: Text(
+                                _isSavingBillTerms ? 'Saving...' : 'Save as Default Bill Terms',
+                                style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
+                              ),
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        TextFormField(
+                          controller: _termsController,
+                          maxLines: 3,
+                          style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF0F172A)),
+                          decoration: InputDecoration(
+                            hintText: 'Edit Terms & Conditions for this bill/invoice...',
+                            isDense: true,
+                            filled: true,
+                            fillColor: Colors.white,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
                 const Divider(color: Color(0xFFE2E8F0), height: 1),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
 
-                // Action Buttons
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                // Action Buttons (wraps cleanly on mobile)
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 10,
+                  runSpacing: 8,
                   children: [
                     SizedBox(
                       height: 40,
@@ -1328,7 +1481,6 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
                         child: Text('Cancel', style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
                     ),
-                    const SizedBox(width: 10),
                     SizedBox(
                       height: 40,
                       child: OutlinedButton.icon(
@@ -1346,7 +1498,6 @@ class _ConvertQuotationDialogState extends State<ConvertQuotationDialog> {
                         onPressed: _isConverting ? null : () => _submitConversion(useOriginalQuote: false, printAfter: false),
                       ),
                     ),
-                    const SizedBox(width: 10),
                     SizedBox(
                       height: 40,
                       child: ElevatedButton.icon(

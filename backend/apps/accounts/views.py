@@ -13,7 +13,7 @@ from apps.accounts.email_service import (
     send_credentials_email,
 )
 from apps.accounts.models import (
-    Team, EmployeeProfile, Department, AttendanceRecord, FieldVisit, CustomRole,
+    Team, EmployeeProfile, Department, AttendanceRecord, FieldVisit, FieldShop, CustomRole,
     SectionDelegation, PermissionAuditLog,
 )
 from apps.accounts.permissions_catalog import (
@@ -30,6 +30,7 @@ from apps.accounts.serializers import (
     CustomRoleSerializer,
     AttendanceRecordSerializer,
     FieldVisitSerializer,
+    FieldShopSerializer,
     ChangePasswordSerializer,
     SectionDelegationSerializer,
     PermissionAuditLogSerializer,
@@ -572,6 +573,110 @@ def calculate_haversine_distance(lat1, lon1, lat2, lon2):
     c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
     return R * c
 
+def _reverse_geocode_place(lat, lng):
+    """Resolve a human-readable place name from GPS coordinates using Nominatim (cached 7 days, 2s timeout)."""
+    if lat is None or lng is None:
+        return ''
+    try:
+        lat_f = float(lat)
+        lng_f = float(lng)
+    except (TypeError, ValueError):
+        return ''
+
+    import json
+    import urllib.request
+    from django.core.cache import cache
+
+    cache_key = f"revgeo_en_{round(lat_f, 4)}_{round(lng_f, 4)}"
+    cached = cache.get(cache_key)
+    if isinstance(cached, str) and cached:
+        return cached
+
+    try:
+        url = (
+            f"https://nominatim.openstreetmap.org/reverse"
+            f"?format=jsonv2&lat={lat_f}&lon={lng_f}&zoom=16&addressdetails=1&accept-language=en"
+        )
+        req = urllib.request.Request(
+            url,
+            headers={'User-Agent': 'TotalDeskCRM/1.0', 'Accept-Language': 'en'},
+        )
+        with urllib.request.urlopen(req, timeout=2.0) as resp:
+            payload = json.loads(resp.read().decode('utf-8', errors='ignore'))
+        addr = payload.get('address') if isinstance(payload, dict) else None
+        place = ''
+        if isinstance(addr, dict):
+            parts = []
+            for key in ('amenity', 'building', 'road', 'neighbourhood', 'suburb', 'city_district', 'town', 'city', 'state', 'country'):
+                val = (addr.get(key) or '').strip()
+                if val and val not in parts:
+                    parts.append(val)
+                if len(parts) >= 4:
+                    break
+            place = ', '.join(parts)
+        if not place and isinstance(payload, dict):
+            place = str(payload.get('display_name') or '').strip()
+        place = place[:250]
+        if place:
+            cache.set(cache_key, place, 604800)
+        return place
+    except Exception:
+        return ''
+
+
+def _upsert_field_shop(company, user, shop_name, client_phone='', address='', lat=None, lng=None):
+    """Auto-save or update a visited shop in the company's FieldShop directory."""
+    clean_name = (shop_name or '').strip()
+    if not company or not clean_name:
+        return None
+    now = timezone.now()
+    existing = FieldShop.objects.filter(company=company, shop_name__iexact=clean_name).first()
+    if existing:
+        existing.visit_count = (existing.visit_count or 0) + 1
+        existing.last_visited_at = now
+        if client_phone:
+            existing.client_phone = client_phone[:32]
+        if address:
+            existing.address = address[:500]
+        if lat is not None and lng is not None:
+            existing.latitude = lat
+            existing.longitude = lng
+        existing.save(update_fields=['visit_count', 'last_visited_at', 'client_phone', 'address', 'latitude', 'longitude'])
+        return existing
+    return FieldShop.objects.create(
+        company=company,
+        shop_name=clean_name[:200],
+        client_phone=(client_phone or '')[:32],
+        address=(address or '')[:500],
+        latitude=lat,
+        longitude=lng,
+        created_by=user,
+        visit_count=1,
+        last_visited_at=now,
+    )
+
+
+def _resolve_user_tracking_mode(user):
+    """
+    Resolve effective attendance tracking mode for a user:
+    Returns (tracking_mode, department_name).
+    FIELD_STAFF if:
+      - User's department has attendance_mode == 'FIELD_STAFF', OR
+      - EmployeeProfile has is_geofence_required == False, OR
+      - Non-admin user has 'attendance.field_visit' permission.
+    """
+    profile = getattr(user, 'employee_profile', None)
+    department = profile.department if profile else None
+    dept_name = department.name if department else ''
+    if department and department.attendance_mode == 'FIELD_STAFF':
+        return 'FIELD_STAFF', dept_name
+    if profile and profile.is_geofence_required is False:
+        return 'FIELD_STAFF', dept_name
+    if not user.is_company_admin and not user.is_super_admin and user.has_permission('attendance.field_visit'):
+        return 'FIELD_STAFF', dept_name
+    return 'GEOFENCE', dept_name
+
+
 class AttendanceCheckInView(views.APIView):
     permission_classes = [IsAuthenticated]
 
@@ -599,8 +704,19 @@ class AttendanceCheckInView(views.APIView):
 
         lat = request.data.get('latitude')
         lng = request.data.get('longitude')
-        address = request.data.get('address', '')
-        notes = request.data.get('notes', '')
+        address = (request.data.get('address') or '').strip()
+        is_generic_addr = (
+            not address
+            or address.lower().endswith('perimeter')
+            or address.lower().startswith('live gps')
+        )
+        if is_generic_addr and lat is not None and lng is not None:
+            resolved_place = _reverse_geocode_place(lat, lng)
+            if resolved_place:
+                address = resolved_place
+        shop_name = (request.data.get('shop_name') or '').strip()[:200]
+        client_phone = (request.data.get('client_phone') or '').strip()[:32]
+        notes = (request.data.get('notes') or '').strip()
         is_mocked = bool(request.data.get('is_mocked', False))
         try:
             gps_accuracy = float(request.data.get('accuracy') or 0.0)
@@ -616,8 +732,8 @@ class AttendanceCheckInView(views.APIView):
         profile = getattr(user, 'employee_profile', None)
         department = profile.department if profile else None
 
-        # Tracking mode
-        tracking_mode = department.attendance_mode if department else 'GEOFENCE'
+        # Tracking mode (respects department mode, profile geofence flag, and field_visit permission)
+        tracking_mode, _ = _resolve_user_tracking_mode(user)
 
         matched_branch = None
         min_distance = None
@@ -706,12 +822,17 @@ class AttendanceCheckInView(views.APIView):
         att.check_in_lat = lat
         att.check_in_lng = lng
         att.check_in_address = address
+        att.check_in_shop_name = shop_name
+        att.check_in_client_phone = client_phone
         att.check_in_distance_meters = min_distance
         att.check_in_in_geofence = is_in_geofence
         att.status = att_status
         if notes:
             att.notes = notes
         att.save()
+
+        if shop_name:
+            _upsert_field_shop(company, user, shop_name, client_phone, address, lat, lng)
 
         return Response(AttendanceRecordSerializer(att).data, status=status.HTTP_200_OK)
 
@@ -731,7 +852,18 @@ class AttendanceCheckOutView(views.APIView):
         local_now = timezone.localtime(now)
         lat = request.data.get('latitude')
         lng = request.data.get('longitude')
-        address = request.data.get('address', '')
+        address = (request.data.get('address') or '').strip()
+        is_generic_addr = (
+            not address
+            or address.lower().endswith('perimeter')
+            or address.lower().startswith('live gps')
+        )
+        if is_generic_addr and lat is not None and lng is not None:
+            resolved_place = _reverse_geocode_place(lat, lng)
+            if resolved_place:
+                address = resolved_place
+        shop_name = (request.data.get('shop_name') or '').strip()[:200]
+        client_phone = (request.data.get('client_phone') or '').strip()[:32]
         notes = (request.data.get('notes') or '').strip()
 
         profile = getattr(user, 'employee_profile', None)
@@ -746,6 +878,8 @@ class AttendanceCheckOutView(views.APIView):
         att.check_out_lat = lat
         att.check_out_lng = lng
         att.check_out_address = address
+        att.check_out_shop_name = shop_name
+        att.check_out_client_phone = client_phone
         if notes:
             att.notes = f"{att.notes}\nCheck-out note: {notes}".strip()
 
@@ -754,6 +888,9 @@ class AttendanceCheckOutView(views.APIView):
         att.working_hours = round(max(0.0, duration_seconds / 3600.0), 2)
         att.save()
 
+        if shop_name:
+            _upsert_field_shop(user.company, user, shop_name, client_phone, address, lat, lng)
+
         return Response(AttendanceRecordSerializer(att).data, status=status.HTTP_200_OK)
 
 class FieldVisitListCreateView(views.APIView):
@@ -761,7 +898,7 @@ class FieldVisitListCreateView(views.APIView):
 
     def get(self, request):
         user = request.user
-        today = timezone.now().date()
+        today = timezone.localdate()
         visits = FieldVisit.objects.filter(user=user, attendance__date=today).order_by('visited_at')
         return Response(FieldVisitSerializer(visits, many=True).data)
 
@@ -771,8 +908,8 @@ class FieldVisitListCreateView(views.APIView):
             return Response({"error": "Permission denied: requires 'attendance.field_visit' permission."}, status=status.HTTP_403_FORBIDDEN)
 
         company = user.company
-        today = timezone.now().date()
-        att = AttendanceRecord.objects.filter(user=user, date=today).first()
+        today = timezone.localdate()
+        att = AttendanceRecord.objects.filter(user=user, date=today).order_by('-check_in_time').first()
         if not att:
             return Response({"error": "You must check-in before recording field visits."}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -782,7 +919,9 @@ class FieldVisitListCreateView(views.APIView):
 
         lat = request.data.get('latitude')
         lng = request.data.get('longitude')
-        address = request.data.get('address', '')
+        address = (request.data.get('address') or '').strip()
+        if not address and lat is not None and lng is not None:
+            address = _reverse_geocode_place(lat, lng)
         remarks = request.data.get('remarks', '')
 
         visit = FieldVisit.objects.create(
@@ -799,6 +938,253 @@ class FieldVisitListCreateView(views.APIView):
 
         return Response(FieldVisitSerializer(visit).data, status=status.HTTP_201_CREATED)
 
+
+class FieldShopListView(views.APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        company = request.user.company
+        if not company:
+            return Response([])
+        qs = FieldShop.objects.filter(company=company).select_related('created_by')
+        search = (request.query_params.get('search') or '').strip()
+        if search:
+            qs = qs.filter(
+                models.Q(shop_name__icontains=search) |
+                models.Q(client_phone__icontains=search) |
+                models.Q(address__icontains=search) |
+                models.Q(notes__icontains=search)
+            )
+        crm_status = (request.query_params.get('status') or '').strip().upper()
+        if crm_status == 'CUSTOMER':
+            qs = qs.filter(converted_customer__isnull=False)
+        elif crm_status == 'LEAD':
+            qs = qs.filter(converted_lead__isnull=False, converted_customer__isnull=True)
+        elif crm_status == 'VISITED':
+            qs = qs.filter(converted_lead__isnull=True, converted_customer__isnull=True)
+        limit = 50 if search else 200
+        shops = list(qs.order_by('-last_visited_at', 'shop_name')[:limit])
+
+        # Build visit history map in one query (no N+1)
+        shop_keys = {(s.shop_name or '').strip().lower() for s in shops if s.shop_name}
+        visit_history_map = {}
+        if shop_keys:
+            att_qs = (
+                AttendanceRecord.objects.filter(company=company)
+                .exclude(check_in_shop_name='', check_out_shop_name='')
+                .select_related('user')
+                .order_by('-date', '-check_in_time')[:500]
+            )
+            for rec in att_qs:
+                in_key = (rec.check_in_shop_name or '').strip().lower()
+                out_key = (rec.check_out_shop_name or '').strip().lower()
+                matched_keys = set()
+                if in_key in shop_keys:
+                    matched_keys.add(in_key)
+                if out_key in shop_keys:
+                    matched_keys.add(out_key)
+                if not matched_keys:
+                    continue
+                entry = {
+                    'id': str(rec.id),
+                    'employee_name': rec.user.full_name or rec.user.email,
+                    'date': str(rec.date),
+                    'check_in_time': rec.check_in_time.isoformat() if rec.check_in_time else None,
+                    'check_out_time': rec.check_out_time.isoformat() if rec.check_out_time else None,
+                    'working_hours': float(rec.working_hours or 0),
+                    'status': 'ACTIVE' if (rec.check_in_time and not rec.check_out_time) else rec.status,
+                    'notes': rec.notes or '',
+                    'address': rec.check_in_address or rec.check_out_address or '',
+                }
+                for k in matched_keys:
+                    visit_history_map.setdefault(k, []).append(entry)
+
+        return Response(
+            FieldShopSerializer(
+                shops,
+                many=True,
+                context={'visit_history_map': visit_history_map},
+            ).data
+        )
+
+    def post(self, request):
+        company = request.user.company
+        if not company:
+            return Response({"error": "No company associated with user."}, status=status.HTTP_400_BAD_REQUEST)
+        shop_name = (request.data.get('shop_name') or '').strip()[:200]
+        if not shop_name:
+            return Response({"error": "Shop / company name is required."}, status=status.HTTP_400_BAD_REQUEST)
+        client_phone = (request.data.get('client_phone') or '').strip()[:32]
+        address = (request.data.get('address') or '').strip()[:500]
+        notes = (request.data.get('notes') or '').strip()
+        shop = FieldShop.objects.create(
+            company=company,
+            shop_name=shop_name,
+            client_phone=client_phone,
+            address=address,
+            notes=notes,
+            created_by=request.user,
+            visit_count=1,
+            last_visited_at=timezone.now(),
+        )
+        return Response(FieldShopSerializer(shop).data, status=status.HTTP_201_CREATED)
+
+
+class FieldShopDetailView(views.APIView):
+    permission_classes = [IsAuthenticated]
+
+    def _get_shop(self, request, pk):
+        company = request.user.company
+        if not company:
+            return None
+        return FieldShop.objects.filter(id=pk, company=company).select_related('created_by').first()
+
+    def patch(self, request, pk):
+        shop = self._get_shop(request, pk)
+        if not shop:
+            return Response({"error": "Shop not found."}, status=status.HTTP_404_NOT_FOUND)
+        if 'shop_name' in request.data:
+            name = (request.data.get('shop_name') or '').strip()[:200]
+            if not name:
+                return Response({"error": "Shop / company name cannot be empty."}, status=status.HTTP_400_BAD_REQUEST)
+            shop.shop_name = name
+        if 'client_phone' in request.data:
+            shop.client_phone = (request.data.get('client_phone') or '').strip()[:32]
+        if 'address' in request.data:
+            shop.address = (request.data.get('address') or '').strip()[:500]
+        if 'notes' in request.data:
+            shop.notes = (request.data.get('notes') or '').strip()
+        shop.save()
+        return Response(FieldShopSerializer(shop).data, status=status.HTTP_200_OK)
+
+    def delete(self, request, pk):
+        shop = self._get_shop(request, pk)
+        if not shop:
+            return Response({"error": "Shop not found."}, status=status.HTTP_404_NOT_FOUND)
+        shop.delete()
+        return Response({"status": "deleted"}, status=status.HTTP_200_OK)
+
+
+class FieldShopConvertView(views.APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        import re
+        from apps.leads.models import Lead, Customer, Branch
+
+        company = request.user.company
+        if not company:
+            return Response({"error": "No company associated with user."}, status=status.HTTP_400_BAD_REQUEST)
+        shop = FieldShop.objects.filter(id=pk, company=company).select_related('created_by').first()
+        if not shop:
+            return Response({"error": "Shop not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        target = (request.data.get('target') or '').strip().lower()
+        if target not in ('lead', 'customer'):
+            return Response({"error": "target must be 'lead' or 'customer'."}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Allow inline edits during conversion and persist them back to the shop
+        shop_name = (request.data.get('shop_name') or shop.shop_name or '').strip()[:200]
+        client_phone = (request.data.get('client_phone') if 'client_phone' in request.data else shop.client_phone) or ''
+        client_phone = client_phone.strip()[:32]
+        address = (request.data.get('address') if 'address' in request.data else shop.address) or ''
+        address = address.strip()[:500]
+        email = (request.data.get('email') or '').strip()
+        notes = (request.data.get('notes') if 'notes' in request.data else shop.notes) or ''
+        notes = notes.strip()
+        branch_id = request.data.get('branch_id')
+        branch = None
+        if branch_id:
+            branch = Branch.objects.filter(id=branch_id, company=company).first()
+        if not branch:
+            branch = getattr(request.user, 'branch', None)
+
+        if not shop_name:
+            return Response({"error": "Shop / company name is required."}, status=status.HTTP_400_BAD_REQUEST)
+        if not client_phone:
+            return Response({"error": "Client phone number is required to convert."}, status=status.HTTP_400_BAD_REQUEST)
+
+        digits = re.sub(r'\D+', '', client_phone)
+        norm_phone = f"+{digits}" if digits else client_phone
+
+        shop.shop_name = shop_name
+        shop.client_phone = client_phone
+        shop.address = address
+        shop.notes = notes
+
+        if target == 'lead':
+            if shop.converted_lead_id:
+                return Response(
+                    {"error": "This shop has already been converted to a Lead.", "shop": FieldShopSerializer(shop).data},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            existing_lead = Lead.objects.filter(company=company, normalized_phone=norm_phone).first()
+            if existing_lead:
+                lead = existing_lead
+            else:
+                lead = Lead.objects.create(
+                    company=company,
+                    branch=branch,
+                    first_name=shop_name[:128],
+                    business_name=shop_name[:255],
+                    raw_phone=client_phone,
+                    normalized_phone=norm_phone,
+                    email=email,
+                    source='FIELD_VISIT',
+                    status='ASSIGNED' if request.user.role == 'EMPLOYEE' else 'UNASSIGNED',
+                    assigned_to=request.user if request.user.role == 'EMPLOYEE' else None,
+                    assigned_at=timezone.now() if request.user.role == 'EMPLOYEE' else None,
+                    is_assigned_ever=request.user.role == 'EMPLOYEE',
+                    custom_fields={'address': address, 'field_visit_notes': notes} if (address or notes) else {},
+                )
+            shop.converted_lead = lead
+            shop.save()
+            return Response(
+                {
+                    "status": "converted_to_lead",
+                    "lead_id": str(lead.id),
+                    "shop": FieldShopSerializer(shop).data,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        # target == 'customer'
+        if shop.converted_customer_id:
+            return Response(
+                {"error": "This shop has already been converted to a Customer.", "shop": FieldShopSerializer(shop).data},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        existing_customer = Customer.objects.filter(company=company, normalized_phone=norm_phone).first()
+        if existing_customer:
+            customer = existing_customer
+        else:
+            customer = Customer.objects.create(
+                company=company,
+                source_lead=shop.converted_lead if (shop.converted_lead_id and not hasattr(shop.converted_lead, 'customer_profile')) else None,
+                branch=branch,
+                account_manager=request.user,
+                name=shop_name[:255],
+                business_name=shop_name[:255],
+                phone=client_phone,
+                normalized_phone=norm_phone,
+                email=email,
+                address=address,
+                notes=notes or 'Converted from Field Visit',
+            )
+        if shop.converted_lead_id and shop.converted_lead.status != 'COMPLETED':
+            shop.converted_lead.status = 'COMPLETED'
+            shop.converted_lead.save(update_fields=['status'])
+        shop.converted_customer = customer
+        shop.save()
+        return Response(
+            {
+                "status": "converted_to_customer",
+                "customer_id": str(customer.id),
+                "shop": FieldShopSerializer(shop).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
 class AttendanceTodayView(views.APIView):
     permission_classes = [IsAuthenticated]
 
@@ -811,10 +1197,14 @@ class AttendanceTodayView(views.APIView):
         shift_end_str = profile.shift_end_time.strftime('%H:%M:%S') if profile and profile.shift_end_time else '18:00:00'
         total_hours_today = round(sum(float(r.working_hours or 0) for r in records_today), 2)
 
+        tracking_mode, dept_name = _resolve_user_tracking_mode(user)
+
         if not att:
             return Response({
                 "checked_in": False,
                 "checked_out": False,
+                "tracking_mode": tracking_mode,
+                "department_name": dept_name,
                 "shift_end_time": shift_end_str,
                 "sessions_today_count": 0,
                 "total_hours_today": 0.0,
@@ -823,6 +1213,8 @@ class AttendanceTodayView(views.APIView):
         return Response({
             "checked_in": att.check_in_time is not None,
             "checked_out": att.check_out_time is not None,
+            "tracking_mode": att.tracking_mode or tracking_mode,
+            "department_name": att.department.name if att.department else dept_name,
             "shift_end_time": shift_end_str,
             "sessions_today_count": len(records_today),
             "total_hours_today": total_hours_today,

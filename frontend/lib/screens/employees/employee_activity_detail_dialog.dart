@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/fx_helper.dart';
 import '../../core/widgets/action_loader.dart';
 import '../../core/widgets/app_back_button.dart';
 import '../../core/widgets/glass/app_background.dart';
@@ -446,9 +447,21 @@ class _EmployeeActivityDetailDialogState extends State<EmployeeActivityDetailDia
                 ),
                 child: Builder(
                   builder: (ctx) {
-                    final sym = ctx.read<AuthProvider>().currentUser?.companyCurrencySymbol ?? '₹';
-                    final totalQuoteVal = _quotations.fold<double>(0.0, (s, q) => s + q.grandTotal);
-                    final totalInvVal = _invoices.fold<double>(0.0, (s, inv) => s + inv.grandTotal);
+                    final authUser = ctx.read<AuthProvider>().currentUser;
+                    final sym = authUser?.companyCurrencySymbol ?? '₹';
+                    final targetCurr = authUser?.companyCurrency ?? 'INR';
+                    final totalQuoteVal = FxHelper.sumConverted(
+                      _quotations,
+                      targetCurr,
+                      currencyOf: (q) => q.currency,
+                      amountOf: (q) => q.grandTotal,
+                    );
+                    final totalInvVal = FxHelper.sumConverted(
+                      _invoices,
+                      targetCurr,
+                      currencyOf: (inv) => inv.currency,
+                      amountOf: (inv) => inv.grandTotal,
+                    );
                     return SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(

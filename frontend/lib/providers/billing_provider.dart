@@ -8,6 +8,7 @@ import '../models/document_template_model.dart';
 
 class BillingProvider extends ChangeNotifier {
   List<QuotationModel> _quotations = [];
+  List<QuotationModel> _deletedQuotations = [];
   List<InvoiceModel> _invoices = [];
   List<ReceiptVoucherModel> _receiptVouchers = [];
   List<ProductModel> _products = [];
@@ -21,6 +22,7 @@ class BillingProvider extends ChangeNotifier {
   String? _errorMessage;
 
   List<QuotationModel> get quotations => _quotations;
+  List<QuotationModel> get deletedQuotations => _deletedQuotations;
   List<InvoiceModel> get invoices => _invoices;
   List<ReceiptVoucherModel> get receiptVouchers => _receiptVouchers;
   List<ProductModel> get products => _products;
@@ -227,19 +229,44 @@ class BillingProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> deleteQuotation(String quotationId) async {
+  Future<List<QuotationModel>> fetchDeletedQuotations() async {
+    _errorMessage = null;
+    try {
+      final res = await ApiClient.get('/billing/quotations/?deleted=true');
+      final List<dynamic> list = res is List ? res : (res['results'] ?? []);
+      _deletedQuotations = list.map((json) => QuotationModel.fromJson(json)).toList();
+      notifyListeners();
+      return _deletedQuotations;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+      return [];
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+      return [];
+    }
+  }
+
+  Future<bool> deleteQuotation(String quotationId, {String reason = ''}) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      await ApiClient.delete('/billing/quotations/$quotationId/');
+      final trimmed = reason.trim();
+      final url = trimmed.isNotEmpty
+          ? '/billing/quotations/$quotationId/?reason=${Uri.encodeQueryComponent(trimmed)}'
+          : '/billing/quotations/$quotationId/';
+      await ApiClient.delete(url);
       _quotations.removeWhere((q) => q.id == quotationId);
       if (_selectedQuotation?.id == quotationId) {
         _selectedQuotation = null;
       }
       _isLoading = false;
       notifyListeners();
+      fetchBillingOverview(useLastDateRange: true);
+      fetchDeletedQuotations();
       return true;
     } on ApiException catch (e) {
       _errorMessage = e.message;
@@ -251,6 +278,33 @@ class BillingProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
       return false;
+    }
+  }
+
+  Future<QuotationModel?> restoreQuotation(String quotationId) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final res = await ApiClient.post('/billing/quotations/$quotationId/restore/', {});
+      final restored = QuotationModel.fromJson(res);
+      _deletedQuotations.removeWhere((q) => q.id == quotationId);
+      _quotations.insert(0, restored);
+      _isLoading = false;
+      notifyListeners();
+      fetchBillingOverview(useLastDateRange: true);
+      return restored;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      _isLoading = false;
+      notifyListeners();
+      return null;
+    } catch (e) {
+      _errorMessage = e.toString();
+      _isLoading = false;
+      notifyListeners();
+      return null;
     }
   }
 
@@ -393,6 +447,93 @@ class BillingProvider extends ChangeNotifier {
       return _selectedInvoice;
     } catch (e) {
       return null;
+    }
+  }
+
+  Future<bool> cancelInvoice({
+    required String invoiceId,
+    String reason = '',
+    bool deleteQuotation = false,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final res = await ApiClient.post('/billing/invoices/$invoiceId/cancel/', {
+        'reason': reason.trim(),
+        'delete_quotation': deleteQuotation,
+      });
+      if (res is Map<String, dynamic> && res['invoice'] is Map<String, dynamic>) {
+        final updatedInv = InvoiceModel.fromJson(res['invoice']);
+        final idx = _invoices.indexWhere((inv) => inv.id == invoiceId);
+        if (idx != -1) {
+          _invoices[idx] = updatedInv;
+        }
+        if (_selectedInvoice?.id == invoiceId) {
+          _selectedInvoice = updatedInv;
+        }
+      }
+      _isLoading = false;
+      notifyListeners();
+      fetchBillingOverview(useLastDateRange: true);
+      fetchQuotations();
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString();
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> refundInvoice({
+    required String invoiceId,
+    required double amount,
+    required String refundMode,
+    required String refundReason,
+    String refundReference = '',
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final res = await ApiClient.post('/billing/invoices/$invoiceId/refund/', {
+        'amount': amount,
+        'refund_mode': refundMode,
+        'refund_reference': refundReference.trim(),
+        'refund_reason': refundReason.trim(),
+      });
+      if (res is Map<String, dynamic> && res['invoice'] is Map<String, dynamic>) {
+        final updatedInv = InvoiceModel.fromJson(res['invoice']);
+        final idx = _invoices.indexWhere((inv) => inv.id == invoiceId);
+        if (idx != -1) {
+          _invoices[idx] = updatedInv;
+        }
+        if (_selectedInvoice?.id == invoiceId) {
+          _selectedInvoice = updatedInv;
+        }
+      }
+      _isLoading = false;
+      notifyListeners();
+      fetchBillingOverview(useLastDateRange: true);
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString();
+      _isLoading = false;
+      notifyListeners();
+      return false;
     }
   }
 

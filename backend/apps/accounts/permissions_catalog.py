@@ -72,6 +72,8 @@ PERMISSION_GROUPS = [
             {'key': 'invoices.create', 'label': 'Create Invoices / Bills', 'description': 'Create direct bills and invoices'},
             {'key': 'invoices.edit', 'label': 'Edit Invoices / Bills', 'description': 'Edit unpaid or draft invoices'},
             {'key': 'invoices.delete', 'label': 'Delete Invoices / Bills', 'description': 'Delete invoices'},
+            {'key': 'invoices.cancel', 'label': 'Cancel / Void Unpaid Bills', 'description': 'Cancel accidentally created or converted bills (unpaid) and revert linked quotation'},
+            {'key': 'invoices.refund', 'label': 'Issue Bill Refunds', 'description': 'Record full or partial refunds on paid bills and deduct from total earnings'},
             {'key': 'invoices.record_payment', 'label': 'Record Payments', 'description': 'Record partial or full payments against invoices'},
             {'key': 'receipts.view_print', 'label': 'View & Print Receipt Vouchers', 'description': 'View, print PDF, and share official receipt vouchers'},
             {'key': 'receipts.create', 'label': 'Issue Standalone Receipts', 'description': 'Create standalone receipt vouchers'},

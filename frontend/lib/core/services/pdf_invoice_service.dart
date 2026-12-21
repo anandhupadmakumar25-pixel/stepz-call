@@ -38,6 +38,14 @@ class PdfInvoiceService {
       tags.forEach((k, v) {
         out = out.replaceAll('{{$k}}', v);
       });
+      if (raw.contains('|') && (raw.contains('{{branch_') || raw.contains('{{company_'))) {
+        final cleanedParts = out
+            .split('|')
+            .map((p) => p.trim())
+            .where((p) => p.isNotEmpty && p.toLowerCase() != 'tel:' && p.toLowerCase() != 'email:')
+            .toList();
+        out = cleanedParts.join('  |  ');
+      }
       return out;
     }
 
@@ -216,7 +224,12 @@ class PdfInvoiceService {
     }
 
     final aboveElements = elements.where((e) => e.id != tableEl.id && e.y < (tableEl.y + tableEl.h - 12)).toList();
-    final belowElements = elements.where((e) => e.id != tableEl.id && e.y >= (tableEl.y + tableEl.h - 12)).toList();
+    bool isFooterElement(CanvasElement e) =>
+        e.type == 'text' && (e.id.toLowerCase().contains('footer') || e.y >= 770);
+    final footerEl = elements.where((e) => e.id != tableEl.id && isFooterElement(e)).firstOrNull;
+    final belowElements = elements
+        .where((e) => e.id != tableEl.id && e.y >= (tableEl.y + tableEl.h - 12) && e.id != footerEl?.id)
+        .toList();
 
     final hasItemCodeInItems = items.any((it) {
       if (it is QuotationItemModel) return !it.isSectionTitle && it.itemCode.trim().isNotEmpty;
@@ -225,11 +238,13 @@ class PdfInvoiceService {
     });
     final List<String> cols;
     if (customColumns != null) {
+      final stdLower = {'sl no', 'sl. no', 'sr no', 's.no', '#', 'item code', 'item name', 'qty', 'unit price', 'tax %', 'vat %', 'tax%', 'vat%', 'total'};
+      final extraCols = customColumns.where((c) => !stdLower.contains(c.toLowerCase().trim())).toList();
       cols = [
         'SL No',
         if (hasItemCodeInItems) 'Item Code',
         'Item Name',
-        ...customColumns,
+        ...extraCols,
         if (showQty) 'Qty',
         if (showPrice) 'Unit price',
         if (showTax) 'Tax %',
@@ -360,7 +375,10 @@ class PdfInvoiceService {
       return idL.contains('terms') || txtL.contains('{{terms}}');
     }
 
-    final termsBelowEl = belowElements.where(isTermsElement).firstOrNull;
+    final termsBelowEl = belowElements
+            .where((e) => e.type == 'text' && e.text.toLowerCase().contains('{{terms}}'))
+            .firstOrNull ??
+        belowElements.where(isTermsElement).firstOrNull;
     final List<CanvasElement> preTermsBelow;
     final List<CanvasElement> postTermsBelow;
     if (termsBelowEl != null) {
@@ -413,6 +431,38 @@ class PdfInvoiceService {
                 style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
               ),
             ],
+          ),
+        );
+      },
+      footer: (ctx) {
+        final String fText;
+        if (footerEl != null) {
+          fText = resolveTags(footerEl.text).trim();
+        } else {
+          final fallbackParts = <String>[
+            if ((tags['branch_name'] ?? '').trim().isNotEmpty) tags['branch_name']!.trim(),
+            if ((tags['branch_address'] ?? '').trim().isNotEmpty) tags['branch_address']!.trim(),
+            if ((tags['branch_email'] ?? '').trim().isNotEmpty) tags['branch_email']!.trim(),
+            if ((tags['branch_phone'] ?? '').trim().isNotEmpty) 'tel: ${tags['branch_phone']!.trim()}',
+          ];
+          fText = fallbackParts.join('  |  ');
+        }
+        if (fText.isEmpty) return pw.SizedBox.shrink();
+        return pw.Container(
+          width: PdfPageFormat.a4.width - 64,
+          margin: const pw.EdgeInsets.fromLTRB(32, 8, 32, 0),
+          padding: const pw.EdgeInsets.only(top: 6, bottom: 4),
+          decoration: const pw.BoxDecoration(
+            border: pw.Border(top: pw.BorderSide(color: PdfColors.grey300, width: 0.6)),
+          ),
+          child: pw.Text(
+            fText,
+            textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(
+              fontSize: footerEl?.fontSize ?? 8.5,
+              fontWeight: (footerEl?.bold ?? true) ? pw.FontWeight.bold : pw.FontWeight.normal,
+              color: PdfColors.blueGrey800,
+            ),
           ),
         );
       },
@@ -1089,6 +1139,40 @@ class PdfInvoiceService {
     return pdf.save();
   }
 
+  /// Removes Terms & Conditions lines/elements from canvas templates for invoices
+  /// while preserving unrelated placeholders (e.g. {{bank_details}}).
+  static List<CanvasElement> _stripTermsElementsForInvoice(List<CanvasElement> elements) {
+    final result = <CanvasElement>[];
+    for (final el in elements) {
+      if (el.type != 'text') {
+        result.add(el);
+        continue;
+      }
+      final idLower = el.id.toLowerCase();
+      final textLower = el.text.toLowerCase();
+      if (idLower.contains('terms') && !textLower.contains('{{bank_details}}')) {
+        continue;
+      }
+      final keptLines = el.text.split('\n').where((line) {
+        final t = line.trim().toLowerCase();
+        if (t.contains('{{terms}}')) return false;
+        if (t == 'terms & conditions' ||
+            t == 'terms & conditions:' ||
+            t == 'terms and conditions' ||
+            t == 'terms and conditions:' ||
+            t == 'terms:' ||
+            t == 'terms') {
+          return false;
+        }
+        return true;
+      }).toList();
+      final cleaned = keptLines.join('\n').trim();
+      if (cleaned.isEmpty) continue;
+      result.add(el.copyWith(text: cleaned));
+    }
+    return result;
+  }
+
   static Future<Uint8List> generateInvoicePdf(
     InvoiceModel invoice, {
     String companyName = 'Total Desk',
@@ -1141,8 +1225,35 @@ class PdfInvoiceService {
         'sales_rep_name': invoice.salesRepName.isNotEmpty ? invoice.salesRepName : invoice.createdByName,
         'sales_rep_phone': invoice.createdByPhone.isNotEmpty ? invoice.createdByPhone : (companyPhone ?? ''),
       };
+      final effectiveInvoiceTerms = invoice.termsAndConditions.isNotEmpty
+          ? invoice.termsAndConditions
+          : tpl.termsAndConditions;
+      final List<CanvasElement> canvasEls;
+      if (effectiveInvoiceTerms.isNotEmpty) {
+        final hasTermsPlaceholder = tpl.canvasElements.any(
+          (el) => el.type == 'text' && el.text.toLowerCase().contains('{{terms}}'),
+        );
+        canvasEls = hasTermsPlaceholder
+            ? tpl.canvasElements
+            : [
+                ...tpl.canvasElements,
+                CanvasElement(
+                  id: 'auto_terms',
+                  type: 'text',
+                  x: 32,
+                  y: 665,
+                  w: 531,
+                  h: 95,
+                  text: 'TERMS & CONDITIONS\n{{terms}}',
+                  fontSize: 8.5,
+                  colorHex: '#334155',
+                ),
+              ];
+      } else {
+        canvasEls = _stripTermsElementsForInvoice(tpl.canvasElements);
+      }
       pdf.addPage(_buildCanvaPdfPage(
-        elements: tpl.canvasElements,
+        elements: canvasEls,
         tags: tags,
         items: invoice.items,
         branchLogo: logoImage,
@@ -1481,9 +1592,12 @@ class PdfInvoiceService {
                           pw.Text(invoice.paymentNotes, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
                           pw.SizedBox(height: 8),
                         ],
-                        if (invoice.termsAndConditions.isNotEmpty) ...[
+                        if ((invoice.termsAndConditions.isNotEmpty ? invoice.termsAndConditions : tpl.termsAndConditions).isNotEmpty) ...[
                           pw.Text('Terms & Conditions:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9)),
-                          pw.Text(invoice.termsAndConditions, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                          pw.Text(
+                            invoice.termsAndConditions.isNotEmpty ? invoice.termsAndConditions : tpl.termsAndConditions,
+                            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
+                          ),
                         ],
                       ],
                     ),

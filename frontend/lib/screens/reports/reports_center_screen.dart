@@ -120,25 +120,305 @@ class _ReportsCenterScreenState extends State<ReportsCenterScreen> {
           'attendance': 'HR & Attendance Report',
         }[activeKey] ?? 'Report';
 
+        final summary = (activeKey == 'sales'
+                ? _salesData['summary']
+                : activeKey == 'calls'
+                    ? _callsData['summary']
+                    : activeKey == 'leads'
+                        ? _leadsData['summary']
+                        : _attendanceData['summary']) as Map<String, dynamic>? ??
+            {};
+
+        final hiddenKeys = {
+          'can_view_cst',
+          'currency',
+          'target_currency',
+          'target_currency_symbol',
+          'has_fx_conversion',
+          'fx_breakdown',
+        };
+        const moneyKeys = {
+          'quotation_total',
+          'total_invoiced',
+          'total_collected',
+          'total_refunded',
+          'pending_dues',
+          'total_cost',
+          'gross_margin',
+        };
+        const rowMoneyKeys = {
+          'grand_total',
+          'amount_paid',
+          'refunded_amount',
+          'balance_due',
+          'converted_grand_total',
+          'converted_amount_paid',
+          'converted_balance_due',
+          'total_cost',
+          'gross_margin',
+        };
+
+        String pdfSafe(String s) => s
+            .replaceAll('₹', 'INR ')
+            .replaceAll('€', 'EUR ')
+            .replaceAll('£', 'GBP ')
+            .replaceAll('≈', '~')
+            .replaceAll('•', '|')
+            .replaceAll('—', '-')
+            .replaceAll('–', '-');
+
+        final targetCurr = (summary['target_currency'] ?? summary['currency'] ?? user?.companyCurrency ?? '').toString();
+        final rawSym = (summary['target_currency_symbol'] ?? summary['currency'] ?? user?.companyCurrencySymbol ?? '').toString();
+        final safeSym = pdfSafe(rawSym).trim();
+        final symPrefix = safeSym.isEmpty ? '' : '$safeSym ';
+
+        final kpiEntries = summary.entries.where((e) => !hiddenKeys.contains(e.key)).toList();
+
+        final fxMap = summary['fx_breakdown'] is Map<String, dynamic>
+            ? summary['fx_breakdown'] as Map<String, dynamic>
+            : <String, dynamic>{};
+
+        final fxTableRows = <List<String>>[];
+        void addFxSection(String label, dynamic listVal) {
+          if (listVal is List) {
+            for (final item in listVal) {
+              if (item is Map) {
+                final cCode = (item['currency'] ?? '').toString();
+                final cSym = pdfSafe((item['symbol'] ?? cCode).toString()).trim();
+                final cPrefix = cSym.isEmpty ? '' : '$cSym ';
+                final orig = (item['original'] as num?)?.toDouble() ?? 0.0;
+                final conv = (item['converted'] as num?)?.toDouble() ?? 0.0;
+                fxTableRows.add([
+                  label,
+                  cCode,
+                  '$cPrefix${orig.toStringAsFixed(2)}',
+                  '$symPrefix${conv.toStringAsFixed(2)}',
+                ]);
+              }
+            }
+          }
+        }
+
+        addFxSection('Quotations', fxMap['quotations']);
+        addFxSection('Invoiced', fxMap['invoiced']);
+        addFxSection('Collected', fxMap['collected']);
+        addFxSection('Pending', fxMap['pending']);
+        addFxSection('Total Cost', fxMap['cost']);
+        addFxSection('Gross Margin', fxMap['margin']);
+
+        final fxTextLines = <String>[
+          if ((fxMap['quotations_text'] ?? '').toString().isNotEmpty) pdfSafe('Quotations: ${fxMap['quotations_text']}'),
+          if ((fxMap['invoiced_text'] ?? '').toString().isNotEmpty) pdfSafe('Invoiced: ${fxMap['invoiced_text']}'),
+          if ((fxMap['collected_text'] ?? '').toString().isNotEmpty) pdfSafe('Collected: ${fxMap['collected_text']}'),
+          if ((fxMap['pending_text'] ?? '').toString().isNotEmpty) pdfSafe('Pending: ${fxMap['pending_text']}'),
+        ];
+
+        final now = DateTime.now();
+        final generatedAt =
+            '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} '
+            '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+        final companyDisplayName = (user?.companyName ?? '').isNotEmpty ? user!.companyName! : 'Total Desk';
+        final dateRangeText = '${_dateFrom ?? "All Time"} to ${_dateTo ?? "Present"}';
+
         doc.addPage(
           pw.MultiPage(
             pageFormat: PdfPageFormat.a4.landscape,
+            margin: const pw.EdgeInsets.fromLTRB(28, 26, 28, 28),
+            header: (ctx) => pw.Container(
+              margin: const pw.EdgeInsets.only(bottom: 12),
+              padding: const pw.EdgeInsets.only(bottom: 8),
+              decoration: const pw.BoxDecoration(
+                border: pw.Border(bottom: pw.BorderSide(color: PdfColors.indigo800, width: 1.5)),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        companyDisplayName,
+                        style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold, color: PdfColors.indigo900),
+                      ),
+                      pw.SizedBox(height: 2),
+                      pw.Text(
+                        title,
+                        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: PdfColors.blueGrey800),
+                      ),
+                    ],
+                  ),
+                  pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.end,
+                    children: [
+                      pw.Text('Period: $dateRangeText', style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey700)),
+                      if (targetCurr.isNotEmpty)
+                        pw.Text('Report Currency: $targetCurr', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: PdfColors.indigo800)),
+                      pw.Text(
+                        'Generated: $generatedAt by ${user?.fullName ?? "Admin"}',
+                        style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            footer: (ctx) => pw.Container(
+              margin: const pw.EdgeInsets.only(top: 10),
+              padding: const pw.EdgeInsets.only(top: 6),
+              decoration: const pw.BoxDecoration(
+                border: pw.Border(top: pw.BorderSide(color: PdfColors.grey300, width: 0.6)),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(
+                    '$companyDisplayName | Confidential Business Report',
+                    style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+                  ),
+                  pw.Text(
+                    'Page ${ctx.pageNumber} of ${ctx.pagesCount}',
+                    style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: PdfColors.indigo900),
+                  ),
+                ],
+              ),
+            ),
             build: (ctx) {
-              final headers = rows.isNotEmpty ? rows.first.keys.toList() : <String>[];
+              final List<String> headers;
+              final List<String> headerLabels;
+              if (activeKey == 'sales' && rows.isNotEmpty) {
+                final hasCost = rows.first.containsKey('total_cost');
+                headers = [
+                  'number',
+                  'date',
+                  'customer',
+                  'created_by',
+                  'currency',
+                  'grand_total',
+                  'amount_paid',
+                  'balance_due',
+                  'converted_grand_total',
+                  'status',
+                  if (hasCost) 'total_cost',
+                  if (hasCost) 'gross_margin',
+                ];
+                headerLabels = [
+                  'Invoice #',
+                  'Date',
+                  'Customer',
+                  'Staff',
+                  'Curr',
+                  'Total',
+                  'Paid',
+                  'Due',
+                  'Conv ($targetCurr)',
+                  'Status',
+                  if (hasCost) 'Cost',
+                  if (hasCost) 'Margin',
+                ];
+              } else {
+                headers = rows.isNotEmpty ? rows.first.keys.toList() : <String>[];
+                headerLabels = headers.map((h) => h.toUpperCase().replaceAll('_', ' ')).toList();
+              }
               return [
-                pw.Text(user?.companyName ?? 'Company Report', style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: PdfColors.indigo900)),
-                pw.SizedBox(height: 4),
-                pw.Text('$title  |  Range: ${_dateFrom ?? "All Time"} to ${_dateTo ?? "Present"}', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
-                pw.SizedBox(height: 14),
+                if (kpiEntries.isNotEmpty) ...[
+                  pw.Text(
+                    'EXECUTIVE SUMMARY',
+                    style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: PdfColors.indigo900),
+                  ),
+                  pw.SizedBox(height: 6),
+                  pw.Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: kpiEntries.map((e) {
+                      final isMoney = moneyKeys.contains(e.key);
+                      final valText = isMoney && e.value is num
+                          ? '$symPrefix${(e.value as num).toStringAsFixed(2)}'
+                          : (e.key == 'collection_rate' ? '${e.value}%' : '${e.value}');
+                      return pw.Container(
+                        width: 122,
+                        padding: const pw.EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                        decoration: pw.BoxDecoration(
+                          color: PdfColors.grey50,
+                          border: pw.Border.all(color: PdfColors.grey300, width: 0.6),
+                          borderRadius: pw.BorderRadius.circular(4),
+                        ),
+                        child: pw.Column(
+                          crossAxisAlignment: pw.CrossAxisAlignment.start,
+                          children: [
+                            pw.Text(
+                              e.key.toUpperCase().replaceAll('_', ' '),
+                              style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold, color: PdfColors.grey600),
+                            ),
+                            pw.SizedBox(height: 3),
+                            pw.Text(
+                              valText,
+                              style: pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold, color: PdfColors.indigo900),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  pw.SizedBox(height: 12),
+                ],
+                if (fxTableRows.isNotEmpty) ...[
+                  pw.Text(
+                    'MULTI-CURRENCY & FX CONVERSION BREAKDOWN ($targetCurr)',
+                    style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: PdfColors.indigo900),
+                  ),
+                  pw.SizedBox(height: 5),
+                  pw.TableHelper.fromTextArray(
+                    headers: const ['Metric', 'Currency', 'Original Amount', 'Converted Amount'],
+                    data: fxTableRows,
+                    headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8, color: PdfColors.white),
+                    headerDecoration: const pw.BoxDecoration(color: PdfColors.blueGrey800),
+                    cellStyle: const pw.TextStyle(fontSize: 8),
+                    oddRowDecoration: const pw.BoxDecoration(color: PdfColors.grey50),
+                    cellPadding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+                  ),
+                  if (fxTextLines.isNotEmpty) ...[
+                    pw.SizedBox(height: 4),
+                    ...fxTextLines.map((l) => pw.Text(l, style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700))),
+                  ],
+                  pw.SizedBox(height: 12),
+                ],
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text(
+                      'DETAILED RECORDS',
+                      style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: PdfColors.indigo900),
+                    ),
+                    pw.Text(
+                      'Total Rows: ${rows.length}',
+                      style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey700),
+                    ),
+                  ],
+                ),
+                pw.SizedBox(height: 6),
                 if (rows.isEmpty)
-                  pw.Text('No records found for selected date range.')
+                  pw.Text('No records found for selected date range.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700))
                 else
                   pw.TableHelper.fromTextArray(
-                    headers: headers.map((h) => h.toUpperCase().replaceAll('_', ' ')).toList(),
-                    data: rows.map((r) => headers.map((h) => '${r[h] ?? ''}').toList()).toList(),
-                    headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8, color: PdfColors.white),
+                    headers: headerLabels,
+                    data: rows
+                        .map((r) => headers.map((h) {
+                              final v = r[h];
+                              if (v == null) return '';
+                              if (rowMoneyKeys.contains(h) && v is num) {
+                                return v.toStringAsFixed(2);
+                              }
+                              return pdfSafe('$v');
+                            }).toList())
+                        .toList(),
+                    headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 7, color: PdfColors.white),
                     headerDecoration: const pw.BoxDecoration(color: PdfColors.indigo900),
-                    cellStyle: const pw.TextStyle(fontSize: 8),
+                    cellStyle: const pw.TextStyle(fontSize: 7),
+                    oddRowDecoration: const pw.BoxDecoration(color: PdfColors.grey50),
+                    cellPadding: const pw.EdgeInsets.symmetric(horizontal: 3.5, vertical: 3.5),
+                    border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
                   ),
               ];
             },
@@ -289,6 +569,38 @@ class _ReportsCenterScreenState extends State<ReportsCenterScreen> {
         {};
     final rows = _getRowsFor(key);
 
+    final hiddenKeys = {
+      'can_view_cst',
+      'currency',
+      'target_currency',
+      'target_currency_symbol',
+      'has_fx_conversion',
+      'fx_breakdown',
+    };
+    const moneyKeys = {
+      'quotation_total',
+      'total_invoiced',
+      'total_collected',
+      'total_refunded',
+      'pending_dues',
+      'total_cost',
+      'gross_margin',
+    };
+    final sym = (summary['target_currency_symbol'] ?? summary['currency'] ?? '').toString();
+    final symPrefix = sym.isEmpty ? '' : (sym.length > 1 ? '$sym ' : sym);
+    final fxMap = summary['fx_breakdown'] is Map<String, dynamic>
+        ? summary['fx_breakdown'] as Map<String, dynamic>
+        : <String, dynamic>{};
+    final fxRows = <(String, String)>[
+      if ((fxMap['quotations_text'] ?? '').toString().isNotEmpty) ('Quotations', fxMap['quotations_text'].toString()),
+      if ((fxMap['invoiced_text'] ?? '').toString().isNotEmpty) ('Invoiced', fxMap['invoiced_text'].toString()),
+      if ((fxMap['collected_text'] ?? '').toString().isNotEmpty) ('Collected', fxMap['collected_text'].toString()),
+      if ((fxMap['refunded_text'] ?? '').toString().isNotEmpty) ('Refunded', fxMap['refunded_text'].toString()),
+      if ((fxMap['pending_text'] ?? '').toString().isNotEmpty) ('Pending', fxMap['pending_text'].toString()),
+      if ((fxMap['cost_text'] ?? '').toString().isNotEmpty) ('Total Cost', fxMap['cost_text'].toString()),
+      if ((fxMap['margin_text'] ?? '').toString().isNotEmpty) ('Gross Margin', fxMap['margin_text'].toString()),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -297,32 +609,80 @@ class _ReportsCenterScreenState extends State<ReportsCenterScreen> {
             spacing: 12,
             runSpacing: 10,
             children: summary.entries
-                .where((e) => e.key != 'can_view_cst' && e.key != 'currency')
-                .map((e) => Container(
-                      width: 175,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Column(
+                .where((e) => !hiddenKeys.contains(e.key))
+                .map((e) {
+                  final isMoney = moneyKeys.contains(e.key);
+                  final displayVal = isMoney && e.value is num
+                      ? '$symPrefix${(e.value as num).toStringAsFixed(2)}'
+                      : (e.key == 'collection_rate' ? '${e.value}%' : '${e.value}');
+                  return Container(
+                    width: 175,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          e.key.toUpperCase().replaceAll('_', ' '),
+                          style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w700, color: const Color(0xFF64748B)),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          displayVal,
+                          style: GoogleFonts.robotoMono(fontSize: 16, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                        ),
+                      ],
+                    ),
+                  );
+                })
+                .toList(),
+          ),
+        if (fxRows.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF0F9FF),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFBAE6FD)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'MULTI-CURRENCY FX BREAKDOWN (${summary['target_currency'] ?? ''})',
+                  style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w800, color: const Color(0xFF0369A1)),
+                ),
+                const SizedBox(height: 6),
+                ...fxRows.map((item) => Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            e.key.toUpperCase().replaceAll('_', ' '),
-                            style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w700, color: const Color(0xFF64748B)),
+                          SizedBox(
+                            width: 95,
+                            child: Text(
+                              '${item.$1}:',
+                              style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)),
+                            ),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${e.value}',
-                            style: GoogleFonts.robotoMono(fontSize: 16, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                          Expanded(
+                            child: Text(
+                              item.$2,
+                              style: GoogleFonts.robotoMono(fontSize: 11.5, fontWeight: FontWeight.w600, color: const Color(0xFF0369A1)),
+                            ),
                           ),
                         ],
                       ),
-                    ))
-                .toList(),
+                    )),
+              ],
+            ),
           ),
+        ],
         const SizedBox(height: 14),
         Expanded(
           child: Container(

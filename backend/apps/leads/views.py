@@ -180,12 +180,11 @@ class LeadListCreateView(views.APIView):
         if date_to:
             leads = leads.filter(created_at__date__lte=date_to)
 
-        # Filters (Won / Converted leads move to Customers, so hide COMPLETED from default ALL list)
+        # Exclude converted (COMPLETED) leads from Company Leads (they live in Customers)
+        leads = leads.exclude(status='COMPLETED')
         status_param = request.query_params.get('status')
         if status_param and status_param != 'ALL':
             leads = leads.filter(status=status_param)
-        else:
-            leads = leads.exclude(status='COMPLETED')
 
         branch_param = request.query_params.get('branch')
         if branch_param and branch_param != 'ALL':
@@ -869,7 +868,11 @@ class CustomerListCreateView(views.APIView):
             )
 
         qs = qs.select_related('branch', 'account_manager', 'source_lead').prefetch_related('quotations', 'invoices')
-        return Response(CustomerSerializer(qs, many=True).data)
+        from apps.accounts.region_utils import resolve_request_country
+        from apps.billing.fx_utils import get_fx_rates
+        _, _, target_currency, _ = resolve_request_country(request, company=company)
+        rates = get_fx_rates()
+        return Response(CustomerSerializer(qs, many=True, context={'target_currency': target_currency, 'fx_rates': rates}).data)
 
     def post(self, request):
         user = request.user
@@ -949,7 +952,7 @@ class CustomerDetailView(views.APIView):
             q_filter |= Q(lead_id=customer.source_lead_id)
             inv_filter |= Q(lead_id=customer.source_lead_id)
 
-        quotations = Quotation.objects.filter(company=customer.company).filter(q_filter).order_by('-created_at')
+        quotations = Quotation.objects.filter(company=customer.company, is_deleted=False).filter(q_filter).order_by('-created_at')
         invoices = Invoice.objects.filter(company=customer.company).filter(inv_filter).order_by('-created_at')
         receipts = ReceiptVoucher.objects.filter(
             company=customer.company,
@@ -978,12 +981,33 @@ class CustomerDetailView(views.APIView):
                     'employee_name': cb.assigned_employee.full_name if cb.assigned_employee else '',
                 })
 
-        total_quoted = float(sum((q.grand_total or 0) for q in quotations))
-        total_invoiced = float(sum((inv.grand_total or 0) for inv in invoices))
-        total_paid = float(sum((inv.amount_paid or 0) for inv in invoices))
-        balance_due = max(0.0, total_invoiced - total_paid)
+        from apps.accounts.region_utils import resolve_request_country
+        from apps.billing.fx_utils import get_fx_rates, build_fx_metric
 
-        data = CustomerSerializer(customer).data
+        _, _, target_currency, target_symbol = resolve_request_country(request, company=customer.company)
+        rates = get_fx_rates()
+
+        q_by_curr = {}
+        for q in quotations:
+            curr = (q.currency or target_currency).strip().upper()
+            q_by_curr[curr] = q_by_curr.get(curr, 0.0) + float(q.grand_total or 0)
+
+        inv_by_curr = {}
+        paid_by_curr = {}
+        pend_by_curr = {}
+        active_invoices = [inv for inv in invoices if inv.payment_status != 'CANCELLED']
+        for inv in active_invoices:
+            curr = (inv.currency or target_currency).strip().upper()
+            inv_by_curr[curr] = inv_by_curr.get(curr, 0.0) + inv.net_invoiced
+            paid_by_curr[curr] = paid_by_curr.get(curr, 0.0) + inv.net_collected
+            pend_by_curr[curr] = pend_by_curr.get(curr, 0.0) + float(inv.balance_due)
+
+        total_quoted, q_fx, q_text, q_items = build_fx_metric(q_by_curr, target_currency, target_symbol, rates)
+        total_invoiced, inv_fx, inv_text, inv_items = build_fx_metric(inv_by_curr, target_currency, target_symbol, rates)
+        total_paid, paid_fx, paid_text, paid_items = build_fx_metric(paid_by_curr, target_currency, target_symbol, rates)
+        balance_due, pend_fx, pend_text, pend_items = build_fx_metric(pend_by_curr, target_currency, target_symbol, rates)
+
+        data = CustomerSerializer(customer, context={'target_currency': target_currency, 'fx_rates': rates}).data
         data['dealings'] = {
             'summary': {
                 'quotations_count': quotations.count(),
@@ -995,6 +1019,19 @@ class CustomerDetailView(views.APIView):
                 'total_invoiced': total_invoiced,
                 'total_paid': total_paid,
                 'balance_due': balance_due,
+                'target_currency': target_currency,
+                'target_currency_symbol': target_symbol,
+                'has_fx_conversion': q_fx or inv_fx or paid_fx or pend_fx,
+                'fx_breakdown': {
+                    'quotations_text': q_text,
+                    'invoiced_text': inv_text,
+                    'collected_text': paid_text,
+                    'pending_text': pend_text,
+                    'quotations': q_items,
+                    'invoiced': inv_items,
+                    'collected': paid_items,
+                    'pending': pend_items,
+                },
             },
             'quotations': QuotationSerializer(quotations, many=True).data,
             'invoices': InvoiceSerializer(invoices, many=True).data,

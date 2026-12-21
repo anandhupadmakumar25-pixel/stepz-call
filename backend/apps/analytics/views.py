@@ -3,15 +3,26 @@ from django.utils import timezone
 from django.db.models import Count, Q, Max, Sum
 from rest_framework import views
 from rest_framework.response import Response
-from apps.leads.models import Branch, Lead, ImportBatch
+from apps.leads.models import Branch, Lead, ImportBatch, Customer
 from apps.calls.models import CallAttempt
 from apps.callbacks.models import Callback
 from apps.accounts.models import User, AttendanceRecord
+from apps.accounts.region_utils import resolve_request_country
 from apps.billing.models import Quotation, Invoice, ReceiptVoucher
+from apps.billing.fx_utils import get_fx_rates, convert_amount, build_fx_metric
 from apps.core.permissions import IsCompanyAdmin, IsEmployee, require_permission
 
 from apps.companies.models import Company
 from apps.companies.serializers import CompanySerializer
+
+
+def _group_sum_by_currency(qs, field_name, default_currency):
+    """Aggregate a queryset field grouped by currency code."""
+    totals = {}
+    for row in qs.values('currency').annotate(total_val=Sum(field_name)):
+        curr = (row['currency'] or default_currency).strip().upper()
+        totals[curr] = totals.get(curr, 0.0) + float(row['total_val'] or 0.0)
+    return totals
 
 class AdminDashboardMetricsView(views.APIView):
     permission_classes = [IsCompanyAdmin]
@@ -51,8 +62,12 @@ class AdminDashboardMetricsView(views.APIView):
         today = now.date()
         week_ago = now - timedelta(days=7)
 
-        # 1. KPI Cards
-        total_registered_leads = lead_qs.count()
+        # 1. KPI Cards (exclude converted COMPLETED leads from active Total Leads)
+        total_registered_leads = lead_qs.exclude(status='COMPLETED').count()
+        cust_qs = Customer.objects.filter(company__in=comp_qs, is_active=True)
+        if branch_id and branch_id != 'ALL':
+            cust_qs = cust_qs.filter(branch_id=branch_id)
+        total_customers = cust_qs.count()
         newly_imported_leads = lead_qs.filter(created_at__gte=week_ago).count()
         assigned_leads = lead_qs.filter(status__in=['ASSIGNED', 'IN_PROGRESS', 'CALLBACK_REQUESTED']).count()
         unassigned_leads = lead_qs.filter(status='UNASSIGNED').count()
@@ -155,28 +170,58 @@ class AdminDashboardMetricsView(views.APIView):
         # 6. Branch-Wise Sales & Performance Breakdown (for multi-branch visibility)
         branch_sales = []
         if company:
+            _, _, target_currency, target_symbol = resolve_request_country(request, company=company)
+            rates = get_fx_rates()
             branches_qs = Branch.objects.filter(company=company, is_active=True).order_by('name')
             for br in branches_qs:
-                br_quotes = Quotation.objects.filter(company=company, branch=br)
+                br_quotes = Quotation.objects.filter(company=company, branch=br, is_deleted=False)
                 br_invs = Invoice.objects.filter(company=company, branch=br).exclude(payment_status='CANCELLED')
-                inv_agg = br_invs.aggregate(
-                    total_sales=Sum('grand_total'),
-                    collected=Sum('amount_paid'),
-                )
-                q_agg = br_quotes.aggregate(total_val=Sum('grand_total'))
-                total_sales = float(inv_agg['total_sales'] or 0.0)
-                collected = float(inv_agg['collected'] or 0.0)
+
+                q_by_curr = _group_sum_by_currency(br_quotes, 'grand_total', target_currency)
+                sales_by_curr = {}
+                paid_by_curr = {}
+                pend_by_curr = {}
+                for inv in br_invs.only('currency', 'grand_total', 'amount_paid', 'refunded_amount', 'payment_status'):
+                    curr = (inv.currency or target_currency).strip().upper()
+                    gt = float(inv.grand_total or 0.0)
+                    paid = float(inv.amount_paid or 0.0)
+                    ref = float(inv.refunded_amount or 0.0)
+                    net_sales = max(0.0, gt - ref)
+                    net_paid = max(0.0, paid - ref)
+                    bal = 0.0 if inv.payment_status in ('REFUNDED', 'PARTIALLY_REFUNDED') else max(0.0, gt - paid)
+                    sales_by_curr[curr] = sales_by_curr.get(curr, 0.0) + net_sales
+                    paid_by_curr[curr] = paid_by_curr.get(curr, 0.0) + net_paid
+                    pend_by_curr[curr] = pend_by_curr.get(curr, 0.0) + bal
+
+                quotations_value, q_fx, q_text, q_items = build_fx_metric(q_by_curr, target_currency, target_symbol, rates)
+                total_sales, s_fx, s_text, s_items = build_fx_metric(sales_by_curr, target_currency, target_symbol, rates)
+                collected, c_fx, c_text, c_items = build_fx_metric(paid_by_curr, target_currency, target_symbol, rates)
+                pending_bal, p_fx, p_text, p_items = build_fx_metric(pend_by_curr, target_currency, target_symbol, rates)
+
                 branch_sales.append({
                     'branch_id': str(br.id),
                     'branch_name': br.name,
                     'branch_code': br.code,
+                    'target_currency': target_currency,
+                    'target_currency_symbol': target_symbol,
+                    'has_fx_conversion': q_fx or s_fx or c_fx or p_fx,
                     'quotations_count': br_quotes.count(),
-                    'quotations_value': float(q_agg['total_val'] or 0.0),
+                    'quotations_value': quotations_value,
                     'invoices_count': br_invs.count(),
                     'total_sales': total_sales,
                     'collected_amount': collected,
-                    'pending_balance': max(0.0, total_sales - collected),
-                    'leads_count': Lead.objects.filter(company=company, branch=br).count(),
+                    'pending_balance': pending_bal,
+                    'fx_breakdown': {
+                        'quotations_text': q_text,
+                        'sales_text': s_text,
+                        'collected_text': c_text,
+                        'pending_text': p_text,
+                        'quotations': q_items,
+                        'sales': s_items,
+                        'collected': c_items,
+                        'pending': p_items,
+                    },
+                    'leads_count': Lead.objects.filter(company=company, branch=br).exclude(status='COMPLETED').count(),
                     'calls_today': CallAttempt.objects.filter(
                         company=company, lead__branch=br, created_at__date=today
                     ).values('lead_id').distinct().count(),
@@ -191,6 +236,7 @@ class AdminDashboardMetricsView(views.APIView):
                 'calls_logged_today': calls_logged_today,
                 'calls_logged_total': calls_logged_total,
                 'completed_leads': completed_leads,
+                'total_customers': total_customers,
                 'scheduled_callbacks': scheduled_callbacks,
                 'completed_callbacks': completed_callbacks,
                 'overdue_callbacks': overdue_callbacks,
@@ -329,7 +375,7 @@ class SalesBillingReportView(views.APIView):
         date_to = request.query_params.get('date_to')
         emp_id = request.query_params.get('employee_id')
 
-        q_qs = Quotation.objects.filter(company=company)
+        q_qs = Quotation.objects.filter(company=company, is_deleted=False)
         inv_qs = Invoice.objects.filter(company=company)
         rv_qs = ReceiptVoucher.objects.filter(company=company)
 
@@ -346,56 +392,122 @@ class SalesBillingReportView(views.APIView):
             inv_qs = inv_qs.filter(created_by_id=emp_id)
             rv_qs = rv_qs.filter(created_by_id=emp_id)
 
-        can_view_cst = request.user.has_permission('quotations.view_cost_cst')
-        q_agg = q_qs.aggregate(count=Count('id'), total=Sum('grand_total'))
-        inv_agg = inv_qs.aggregate(
-            count=Count('id'),
-            total=Sum('grand_total'),
-            paid=Sum('amount_paid'),
-            cost=Sum('total_cost'),
-            margin=Sum('gross_margin'),
-        )
-        rv_agg = rv_qs.aggregate(count=Count('id'), collected=Sum('amount'))
+        _, _, target_currency, target_symbol = resolve_request_country(request, company=company)
+        rates = get_fx_rates()
 
-        total_invoiced = float(inv_agg['total'] or 0.0)
-        total_paid = float(inv_agg['paid'] or 0.0)
-        pending_dues = max(0.0, total_invoiced - total_paid)
-        collection_rate = round((total_paid / total_invoiced) * 100, 1) if total_invoiced > 0 else 0.0
+        can_view_cst = request.user.has_permission('quotations.view_cost_cst')
+        q_count = q_qs.count()
+        q_by_curr = _group_sum_by_currency(q_qs, 'grand_total', target_currency)
+
+        active_inv_qs = inv_qs.exclude(payment_status='CANCELLED')
+        inv_count = active_inv_qs.count()
+        inv_by_curr = {}
+        inv_paid_by_curr = {}
+        refunded_by_curr = {}
+        pend_by_curr = {}
+        cost_by_curr = {}
+        margin_by_curr = {}
+        for inv in active_inv_qs.only(
+            'currency', 'grand_total', 'amount_paid', 'refunded_amount',
+            'total_cost', 'gross_margin', 'payment_status'
+        ):
+            curr = (inv.currency or target_currency).strip().upper()
+            gt = float(inv.grand_total or 0.0)
+            paid = float(inv.amount_paid or 0.0)
+            ref = float(inv.refunded_amount or 0.0)
+            net_inv = max(0.0, gt - ref)
+            net_paid = max(0.0, paid - ref)
+            bal = 0.0 if inv.payment_status in ('REFUNDED', 'PARTIALLY_REFUNDED') else max(0.0, gt - paid)
+            inv_by_curr[curr] = inv_by_curr.get(curr, 0.0) + net_inv
+            inv_paid_by_curr[curr] = inv_paid_by_curr.get(curr, 0.0) + net_paid
+            if ref > 0:
+                refunded_by_curr[curr] = refunded_by_curr.get(curr, 0.0) + ref
+            pend_by_curr[curr] = pend_by_curr.get(curr, 0.0) + bal
+            cost_by_curr[curr] = cost_by_curr.get(curr, 0.0) + (0.0 if inv.payment_status == 'REFUNDED' else float(inv.total_cost or 0.0))
+            margin_by_curr[curr] = margin_by_curr.get(curr, 0.0) + max(0.0, float(inv.gross_margin or 0.0) - ref)
+
+        rv_count = rv_qs.count()
+        rv_by_curr = _group_sum_by_currency(rv_qs, 'amount', target_currency)
+        # Deduct refunds from collected earnings so Report Center reflects net earnings
+        net_collected_by_curr = dict(rv_by_curr)
+        for curr, ref_amt in refunded_by_curr.items():
+            net_collected_by_curr[curr] = max(0.0, net_collected_by_curr.get(curr, 0.0) - ref_amt)
+
+        quotation_total, q_fx, q_text, q_items = build_fx_metric(q_by_curr, target_currency, target_symbol, rates)
+        total_invoiced, inv_fx, inv_text, inv_items = build_fx_metric(inv_by_curr, target_currency, target_symbol, rates)
+        total_inv_paid, _, _, _ = build_fx_metric(inv_paid_by_curr, target_currency, target_symbol, rates)
+        total_collected, rv_fx, rv_text, rv_items = build_fx_metric(net_collected_by_curr, target_currency, target_symbol, rates)
+        total_refunded, ref_fx, ref_text, ref_items = build_fx_metric(refunded_by_curr, target_currency, target_symbol, rates)
+        pending_dues, pend_fx, pend_text, pend_items = build_fx_metric(pend_by_curr, target_currency, target_symbol, rates)
+        collection_rate = round((total_inv_paid / total_invoiced) * 100, 1) if total_invoiced > 0 else 0.0
+
+        fx_breakdown = {
+            'quotations_text': q_text,
+            'invoiced_text': inv_text,
+            'collected_text': rv_text,
+            'refunded_text': ref_text,
+            'pending_text': pend_text,
+            'quotations': q_items,
+            'invoiced': inv_items,
+            'collected': rv_items,
+            'refunded': ref_items,
+            'pending': pend_items,
+        }
 
         summary = {
-            'currency': company.currency,
-            'quotation_count': q_agg['count'] or 0,
-            'quotation_total': float(q_agg['total'] or 0.0),
+            'currency': target_currency,
+            'target_currency': target_currency,
+            'target_currency_symbol': target_symbol,
+            'has_fx_conversion': q_fx or inv_fx or rv_fx or ref_fx or pend_fx,
+            'quotation_count': q_count,
+            'quotation_total': quotation_total,
             'converted_count': q_qs.filter(status='CONVERTED').count(),
-            'invoice_count': inv_agg['count'] or 0,
+            'invoice_count': inv_count,
             'total_invoiced': total_invoiced,
-            'receipt_count': rv_agg['count'] or 0,
-            'total_collected': float(rv_agg['collected'] or 0.0),
+            'receipt_count': rv_count,
+            'total_collected': total_collected,
+            'total_refunded': total_refunded,
             'pending_dues': pending_dues,
             'collection_rate': collection_rate,
             'can_view_cst': can_view_cst,
+            'fx_breakdown': fx_breakdown,
         }
         if can_view_cst:
-            summary['total_cost'] = float(inv_agg['cost'] or 0.0)
-            summary['gross_margin'] = float(inv_agg['margin'] or 0.0)
+            total_cost, _, cost_text, cost_items = build_fx_metric(cost_by_curr, target_currency, target_symbol, rates)
+            gross_margin, _, margin_text, margin_items = build_fx_metric(margin_by_curr, target_currency, target_symbol, rates)
+            summary['total_cost'] = total_cost
+            summary['gross_margin'] = gross_margin
+            fx_breakdown['cost_text'] = cost_text
+            fx_breakdown['margin_text'] = margin_text
+            fx_breakdown['cost'] = cost_items
+            fx_breakdown['margin'] = margin_items
 
         rows = []
-        for inv in inv_qs.select_related('created_by').order_by('-date', '-created_at')[:200]:
+        for inv in active_inv_qs.select_related('created_by').order_by('-date', '-created_at')[:200]:
+            inv_curr = (inv.currency or target_currency).strip().upper()
+            net_inv_val = inv.net_invoiced
+            net_paid_val = inv.net_collected
+            ref_val = float(inv.refunded_amount or 0.0)
             row = {
                 'doc_type': 'INVOICE',
                 'number': inv.invoice_number,
                 'date': str(inv.date),
                 'customer': inv.customer_name,
                 'created_by': inv.created_by.full_name if inv.created_by else 'System',
-                'currency': inv.currency,
-                'grand_total': float(inv.grand_total),
-                'amount_paid': float(inv.amount_paid),
+                'currency': inv_curr,
+                'grand_total': net_inv_val,
+                'amount_paid': net_paid_val,
+                'refunded_amount': ref_val,
                 'balance_due': float(inv.balance_due),
+                'target_currency': target_currency,
+                'converted_grand_total': round(convert_amount(net_inv_val, inv_curr, target_currency, rates), 2),
+                'converted_amount_paid': round(convert_amount(net_paid_val, inv_curr, target_currency, rates), 2),
+                'converted_balance_due': round(convert_amount(inv.balance_due, inv_curr, target_currency, rates), 2),
                 'status': inv.payment_status,
             }
             if can_view_cst:
-                row['total_cost'] = float(inv.total_cost)
-                row['gross_margin'] = float(inv.gross_margin)
+                row['total_cost'] = 0.0 if inv.payment_status == 'REFUNDED' else float(inv.total_cost)
+                row['gross_margin'] = max(0.0, float(inv.gross_margin or 0.0) - ref_val)
             rows.append(row)
 
         return Response({'summary': summary, 'rows': rows})

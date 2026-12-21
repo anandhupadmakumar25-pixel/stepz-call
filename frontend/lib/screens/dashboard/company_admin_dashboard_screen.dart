@@ -931,10 +931,10 @@ class _CompanyAdminDashboardScreenState
       onTap: () => widget.onNavigateRoute?.call('call_history'),
     );
     final c3 = _buildSmallKpiTile(
-      icon: Icons.verified_rounded,
-      label: 'Won Leads',
-      value: '${kpis.completedLeads}',
-      subtitle: 'Converted deals',
+      icon: Icons.people_alt_rounded,
+      label: 'Total Customers',
+      value: '${kpis.totalCustomers}',
+      subtitle: 'Active customers',
       color: const Color(0xFF059669),
       bg: const Color(0xFFECFDF5),
       onTap: () => widget.onNavigateRoute?.call('customers'),
@@ -1086,7 +1086,10 @@ class _CompanyAdminDashboardScreenState
                   size: 17, color: Color(0xFF059669)),
               const SizedBox(width: 8),
               Expanded(
-                child: Row(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       'Sales & Billing',
@@ -1095,8 +1098,7 @@ class _CompanyAdminDashboardScreenState
                           fontWeight: FontWeight.w800,
                           color: const Color(0xFF0F172A)),
                     ),
-                    if (kpi?.hasFxConversion == true) ...[
-                      const SizedBox(width: 8),
+                    if (kpi?.hasFxConversion == true)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
@@ -1109,7 +1111,6 @@ class _CompanyAdminDashboardScreenState
                           style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w700, color: const Color(0xFFB45309)),
                         ),
                       ),
-                    ],
                   ],
                 ),
               ),

@@ -11,6 +11,7 @@ import 'glass/animated_status_badge.dart';
 import '../services/location_service.dart';
 import '../../providers/attendance_provider.dart';
 import '../../providers/lead_provider.dart';
+import '../../models/attendance_model.dart';
 import '../../models/lead_model.dart';
 
 class StepzPunchWidget extends StatefulWidget {
@@ -129,6 +130,346 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
     }
   }
 
+  Future<Map<String, String>?> _showFieldShopPopup({
+    required bool isCheckOut,
+    bool isEarlyCheckout = false,
+    String shiftEnd = '',
+    String initialShopName = '',
+    String initialClientPhone = '',
+    String initialAddress = '',
+  }) async {
+    final attP = context.read<AttendanceProvider>();
+    final initialShops = await attP.fetchFieldShops();
+    if (!mounted) return null;
+
+    final shopNameCtrl = TextEditingController(text: initialShopName);
+    final shopFocusNode = FocusNode();
+    final phoneCtrl = TextEditingController(text: initialClientPhone);
+    final addressCtrl = TextEditingController(text: initialAddress);
+    final noteCtrl = TextEditingController();
+    String? errMsg;
+
+    final result = await showDialog<Map<String, String>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          return Dialog(
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: (isCheckOut ? AppColors.neonCoral : AppColors.neonCyan).withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            isCheckOut ? Icons.logout_rounded : Icons.storefront_rounded,
+                            color: isCheckOut ? AppColors.neonCoral : const Color(0xFF0284C7),
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                isCheckOut ? 'Field Staff Check-Out' : 'Field Staff Check-In',
+                                style: GoogleFonts.inter(fontSize: 15.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                              ),
+                              Text(
+                                'Select a saved shop from dropdown or type a new one',
+                                style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 20, color: Color(0xFF64748B)),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    LayoutBuilder(
+                      builder: (context, fieldConstraints) {
+                        return RawAutocomplete<FieldShopModel>(
+                          textEditingController: shopNameCtrl,
+                          focusNode: shopFocusNode,
+                          displayStringForOption: (s) => s.shopName,
+                          optionsBuilder: (TextEditingValue textEditingValue) async {
+                            final q = textEditingValue.text.trim().toLowerCase();
+                            if (q.isEmpty) {
+                              return initialShops;
+                            }
+                            final localMatches = initialShops.where((s) =>
+                                s.shopName.toLowerCase().contains(q) ||
+                                s.clientPhone.toLowerCase().contains(q) ||
+                                s.address.toLowerCase().contains(q));
+                            if (initialShops.length < 100) {
+                              return localMatches;
+                            }
+                            return await attP.fetchFieldShops(search: q);
+                          },
+                          onSelected: (FieldShopModel selected) {
+                            setDlgState(() {
+                              shopNameCtrl.text = selected.shopName;
+                              if (selected.clientPhone.isNotEmpty) {
+                                phoneCtrl.text = selected.clientPhone;
+                              }
+                              if (selected.address.isNotEmpty) {
+                                addressCtrl.text = selected.address;
+                              }
+                              errMsg = null;
+                            });
+                            shopFocusNode.unfocus();
+                          },
+                          fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
+                            return TextField(
+                              controller: controller,
+                              focusNode: focusNode,
+                              onChanged: (_) => setDlgState(() => errMsg = null),
+                              style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600),
+                              decoration: InputDecoration(
+                                labelText: 'Shop / Client Name *',
+                                hintText: 'Search or select saved shop...',
+                                prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                                suffixIcon: controller.text.isNotEmpty
+                                    ? IconButton(
+                                        icon: const Icon(Icons.clear_rounded, size: 16, color: Color(0xFF64748B)),
+                                        onPressed: () {
+                                          controller.clear();
+                                          setDlgState(() => errMsg = null);
+                                        },
+                                      )
+                                    : const Icon(Icons.arrow_drop_down_rounded, color: Color(0xFF64748B)),
+                                isDense: true,
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                            );
+                          },
+                          optionsViewBuilder: (context, onSelected, options) {
+                            return Align(
+                              alignment: Alignment.topLeft,
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Material(
+                                  elevation: 8,
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(10),
+                                  shadowColor: Colors.black.withValues(alpha: 0.16),
+                                  child: Container(
+                                    width: fieldConstraints.maxWidth,
+                                    constraints: const BoxConstraints(maxHeight: 220),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(color: const Color(0xFFCBD5E1)),
+                                    ),
+                                    child: ListView.separated(
+                                      padding: const EdgeInsets.symmetric(vertical: 4),
+                                      shrinkWrap: true,
+                                      itemCount: options.length,
+                                      separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                                      itemBuilder: (_, index) {
+                                        final s = options.elementAt(index);
+                                        return InkWell(
+                                          onTap: () => onSelected(s),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                                            child: Row(
+                                              children: [
+                                                const Icon(Icons.storefront_outlined, size: 16, color: Color(0xFF2563EB)),
+                                                const SizedBox(width: 9),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    mainAxisSize: MainAxisSize.min,
+                                                    children: [
+                                                      Text(
+                                                        s.shopName,
+                                                        style: GoogleFonts.inter(
+                                                          fontSize: 12.5,
+                                                          fontWeight: FontWeight.w700,
+                                                          color: const Color(0xFF0F172A),
+                                                        ),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                      ),
+                                                      if (s.clientPhone.isNotEmpty || s.address.isNotEmpty)
+                                                        Text(
+                                                          [
+                                                            if (s.clientPhone.isNotEmpty) s.clientPhone,
+                                                            if (s.address.isNotEmpty) s.address,
+                                                          ].join(' • '),
+                                                          style: GoogleFonts.inter(
+                                                            fontSize: 10.5,
+                                                            color: const Color(0xFF64748B),
+                                                          ),
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow.ellipsis,
+                                                        ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      style: GoogleFonts.inter(fontSize: 13),
+                      decoration: InputDecoration(
+                        labelText: 'Client Phone Number',
+                        hintText: 'e.g. +974 5555 1234',
+                        prefixIcon: const Icon(Icons.phone_outlined, size: 18),
+                        isDense: true,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: addressCtrl,
+                      maxLines: 2,
+                      style: GoogleFonts.inter(fontSize: 12.5),
+                      decoration: InputDecoration(
+                        labelText: 'Shop Address (Optional)',
+                        hintText: 'Leave blank to auto-detect from live GPS',
+                        prefixIcon: const Icon(Icons.location_on_outlined, size: 18),
+                        isDense: true,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    if (isCheckOut && isEarlyCheckout) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFFBEB),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.45)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.warning_amber_rounded, size: 17, color: Color(0xFFD97706)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Early Check-Out (before $shiftEnd) — Please enter your checkout reason below.',
+                                style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w600, color: const Color(0xFF92400E)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: noteCtrl,
+                      maxLines: 2,
+                      onChanged: (_) => setDlgState(() => errMsg = null),
+                      style: GoogleFonts.inter(fontSize: 12.5),
+                      decoration: InputDecoration(
+                        labelText: isCheckOut
+                            ? (isEarlyCheckout ? 'Check-Out Reason *' : 'Check-Out Reason / Note')
+                            : 'Note / Visit Remarks (Optional)',
+                        hintText: isCheckOut
+                            ? (isEarlyCheckout
+                                ? 'Why are you checking out early? (e.g. client visit done, break, personal work)'
+                                : 'Enter checkout reason or visit summary...')
+                            : 'e.g. First visit, discussed quotation, collected order...',
+                        prefixIcon: Icon(
+                          isCheckOut ? Icons.edit_note_rounded : Icons.notes_rounded,
+                          size: 18,
+                        ),
+                        isDense: true,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    if (errMsg != null) ...[
+                      const SizedBox(height: 8),
+                      Text(errMsg!, style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w600, color: const Color(0xFFDC2626))),
+                    ],
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: Text('Cancel', style: GoogleFonts.inter(color: const Color(0xFF64748B), fontWeight: FontWeight.w600)),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isCheckOut ? AppColors.neonCoral : const Color(0xFF059669),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          icon: Icon(isCheckOut ? Icons.logout_rounded : Icons.fingerprint_rounded, size: 17),
+                          label: Text(
+                            isCheckOut ? 'Confirm Check Out' : 'Confirm Check In',
+                            style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700),
+                          ),
+                          onPressed: () {
+                            if (shopNameCtrl.text.trim().isEmpty) {
+                              setDlgState(() => errMsg = 'Please enter the shop or client name.');
+                              return;
+                            }
+                            if (isEarlyCheckout && noteCtrl.text.trim().isEmpty) {
+                              setDlgState(() => errMsg = 'Please enter a note/reason for early check-out.');
+                              return;
+                            }
+                            Navigator.pop(ctx, {
+                              'shop_name': shopNameCtrl.text.trim(),
+                              'client_phone': phoneCtrl.text.trim(),
+                              'address': addressCtrl.text.trim(),
+                              'notes': noteCtrl.text.trim(),
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    shopFocusNode.dispose();
+    shopNameCtrl.dispose();
+    phoneCtrl.dispose();
+    addressCtrl.dispose();
+    noteCtrl.dispose();
+    return result;
+  }
+
   Future<void> _handlePunchIn(bool isFieldStaff) async {
     // Always acquire a fresh high-precision GPS fix before check-in
     await _detectLocation();
@@ -218,14 +559,29 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
     if (!mounted) return;
 
     final attP = context.read<AttendanceProvider>();
-    final addressLabel = _closestBranch != null
-        ? '${_closestBranch!.name} Perimeter'
-        : 'Live GPS Check-in';
+    String shopName = '';
+    String clientPhone = '';
+    String notes = '';
+    String addressLabel = isFieldStaff
+        ? ''
+        : (_closestBranch != null ? '${_closestBranch!.name} Perimeter' : 'Live GPS Check-in');
+
+    if (isFieldStaff) {
+      final shopData = await _showFieldShopPopup(isCheckOut: false);
+      if (shopData == null || !mounted) return;
+      shopName = shopData['shop_name'] ?? '';
+      clientPhone = shopData['client_phone'] ?? '';
+      addressLabel = shopData['address'] ?? '';
+      notes = shopData['notes'] ?? '';
+    }
 
     final ok = await attP.checkIn(
       latitude: _currentPosition!.latitude,
       longitude: _currentPosition!.longitude,
       address: addressLabel,
+      shopName: shopName,
+      clientPhone: clientPhone,
+      notes: notes,
       accuracy: _currentPosition!.accuracy,
       isMocked: _currentPosition!.isMocked,
     );
@@ -264,82 +620,109 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
       isEarlyCheckout = now.isBefore(shiftEndToday);
     }
 
-    final reasonCtrl = TextEditingController();
-    String? dialogError;
+    String shopName = '';
+    String clientPhone = '';
+    String outAddress = attP.isFieldStaff
+        ? ''
+        : (_closestBranch != null ? '${_closestBranch!.name} Perimeter' : 'Live GPS Check-out');
+    String outNotes = '';
 
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Row(
-            children: [
-              const Icon(Icons.logout_rounded, color: AppColors.neonCoral, size: 22),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  isEarlyCheckout ? 'Early Check Out — Reason Required' : 'Confirm Check Out?',
-                  style: GoogleFonts.inter(color: const Color(0xFF0F172A), fontWeight: FontWeight.w800, fontSize: 16),
-                ),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                isEarlyCheckout
-                    ? 'You are checking out before office shift end time ($endStr). Please enter your reason (e.g. outside client visit, break, personal work).'
-                    : 'Are you sure you want to check out? You can check in again later today if you return.',
-                style: GoogleFonts.inter(color: const Color(0xFF475569), fontSize: 13, height: 1.4),
-              ),
-              if (isEarlyCheckout) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: reasonCtrl,
-                  maxLines: 2,
-                  decoration: InputDecoration(
-                    labelText: 'Checkout Reason *',
-                    hintText: 'Why are you checking out early?',
-                    errorText: dialogError,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    isDense: true,
+    if (attP.isFieldStaff) {
+      final cur = attP.todayAttendance;
+      final shopData = await _showFieldShopPopup(
+        isCheckOut: true,
+        isEarlyCheckout: isEarlyCheckout,
+        shiftEnd: endStr,
+        initialShopName: cur?.checkInShopName ?? '',
+        initialClientPhone: cur?.checkInClientPhone ?? '',
+        initialAddress: cur?.checkInAddress ?? '',
+      );
+      if (shopData == null || !mounted) return;
+      shopName = shopData['shop_name'] ?? '';
+      clientPhone = shopData['client_phone'] ?? '';
+      outAddress = shopData['address'] ?? '';
+      outNotes = shopData['notes'] ?? '';
+    } else {
+      final reasonCtrl = TextEditingController();
+      String? dialogError;
+
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlgState) => AlertDialog(
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                const Icon(Icons.logout_rounded, color: AppColors.neonCoral, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    isEarlyCheckout ? 'Early Check Out — Reason Required' : 'Confirm Check Out?',
+                    style: GoogleFonts.inter(color: const Color(0xFF0F172A), fontWeight: FontWeight.w800, fontSize: 16),
                   ),
                 ),
               ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isEarlyCheckout
+                      ? 'You are checking out before office shift end time ($endStr). Please enter your reason (e.g. outside client visit, break, personal work).'
+                      : 'Are you sure you want to check out? You can check in again later today if you return.',
+                  style: GoogleFonts.inter(color: const Color(0xFF475569), fontSize: 13, height: 1.4),
+                ),
+                if (isEarlyCheckout) ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: reasonCtrl,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: 'Checkout Reason *',
+                      hintText: 'Why are you checking out early?',
+                      errorText: dialogError,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      isDense: true,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.neonCoral,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                onPressed: () {
+                  if (isEarlyCheckout && reasonCtrl.text.trim().isEmpty) {
+                    setDlgState(() => dialogError = 'Please enter a reason');
+                    return;
+                  }
+                  Navigator.pop(ctx, true);
+                },
+                child: const Text('Confirm Check Out', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
             ],
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.neonCoral,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              onPressed: () {
-                if (isEarlyCheckout && reasonCtrl.text.trim().isEmpty) {
-                  setDlgState(() => dialogError = 'Please enter a reason');
-                  return;
-                }
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Confirm Check Out', style: TextStyle(fontWeight: FontWeight.w700)),
-            ),
-          ],
         ),
-      ),
-    );
-
-    if (confirm != true || !mounted) return;
+      );
+      outNotes = reasonCtrl.text.trim();
+      reasonCtrl.dispose();
+      if (confirm != true || !mounted) return;
+    }
 
     final ok = await attP.checkOut(
       latitude: _currentPosition?.latitude,
       longitude: _currentPosition?.longitude,
-      address: _closestBranch != null ? '${_closestBranch!.name} Perimeter' : 'Live GPS Check-out',
-      notes: reasonCtrl.text.trim(),
+      address: outAddress,
+      shopName: shopName,
+      clientPhone: clientPhone,
+      notes: outNotes,
     );
     if (ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -364,7 +747,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
     final today = attP.todayAttendance;
     final isCheckedIn = attP.isCheckedIn;
     final isCheckedOut = attP.isCheckedOut;
-    final isFieldStaff = today?.isFieldStaffMode ?? false;
+    final isFieldStaff = attP.isFieldStaff;
 
     final timeStr = DateFormat('hh:mm:ss a').format(_currentTime);
 

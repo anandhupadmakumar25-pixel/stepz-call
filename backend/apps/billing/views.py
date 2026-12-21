@@ -207,15 +207,20 @@ class QuotationListCreateView(views.APIView):
         if not company and not user.is_super_admin:
             return Response([])
 
-        if user.is_super_admin:
-            qs = Quotation.objects.all()
+        show_deleted = str(request.query_params.get('deleted', '')).lower() in ('true', '1', 'yes')
+        if show_deleted:
+            if not (user.is_super_admin or user.is_company_admin or user.has_permission('quotations.delete')):
+                return Response({"error": "Permission denied: requires 'quotations.delete' permission."}, status=status.HTTP_403_FORBIDDEN)
+            qs = Quotation.objects.filter(is_deleted=True) if user.is_super_admin else Quotation.objects.filter(company=company, is_deleted=True)
+        elif user.is_super_admin:
+            qs = Quotation.objects.filter(is_deleted=False)
         elif user.role == 'EMPLOYEE':
             # Strictly individual workspace: employee only sees quotations created by them or for their assigned leads
-            qs = Quotation.objects.filter(company=company).filter(
+            qs = Quotation.objects.filter(company=company, is_deleted=False).filter(
                 Q(created_by=user) | Q(lead__assigned_to=user)
             )
         else:
-            qs = Quotation.objects.filter(company=company)
+            qs = Quotation.objects.filter(company=company, is_deleted=False)
 
         lead_id = request.query_params.get('lead_id') or request.query_params.get('lead')
         if lead_id:
@@ -232,7 +237,8 @@ class QuotationListCreateView(views.APIView):
             qs = qs.filter(date__gte=date_from)
         if date_to:
             qs = qs.filter(date__lte=date_to)
-        return Response(_redact_cost_fields(QuotationSerializer(qs.order_by('-created_at'), many=True).data, request.user))
+        order_field = '-deleted_at' if show_deleted else '-created_at'
+        return Response(_redact_cost_fields(QuotationSerializer(qs.order_by(order_field), many=True).data, request.user))
 
     def post(self, request):
         company = request.user.company
@@ -334,6 +340,8 @@ class QuotationDetailView(views.APIView):
         quote = Quotation.objects.filter(id=pk).first()
         if not quote:
             return Response({"error": "Quotation not found."}, status=status.HTTP_404_NOT_FOUND)
+        if quote.is_deleted:
+            return Response({"error": "Cannot edit a deleted quotation. Restore it first."}, status=status.HTTP_400_BAD_REQUEST)
 
         if not user.is_super_admin and (not company or quote.company_id != company.id):
             return Response({"error": "Unauthorized access."}, status=status.HTTP_403_FORBIDDEN)
@@ -387,11 +395,54 @@ class QuotationDetailView(views.APIView):
         if not user.is_super_admin and (not company or quote.company_id != company.id):
             return Response({"error": "Unauthorized access."}, status=status.HTTP_403_FORBIDDEN)
 
-        if not (user.is_company_admin or (user.role == 'EMPLOYEE' and quote.created_by_id == user.id)):
-            return Response({"error": "Permission denied."}, status=status.HTTP_403_FORBIDDEN)
+        if quote.is_deleted:
+            return Response({"error": "Quotation is already deleted."}, status=status.HTTP_400_BAD_REQUEST)
 
-        quote.delete()
-        return Response({"message": "Quotation deleted successfully."})
+        if quote.status == 'CONVERTED':
+            return Response(
+                {"error": "Converted quotations cannot be deleted because they are linked to an invoice."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        reason = ''
+        if isinstance(request.data, dict):
+            reason = str(request.data.get('reason') or request.data.get('delete_reason') or '').strip()
+        if not reason:
+            reason = str(request.query_params.get('reason') or '').strip()
+
+        quote.is_deleted = True
+        quote.deleted_by = user
+        quote.deleted_at = timezone.now()
+        quote.delete_reason = reason
+        quote.save(update_fields=['is_deleted', 'deleted_by', 'deleted_at', 'delete_reason'])
+        return Response({
+            "message": "Quotation moved to deleted history.",
+            "quotation": _redact_cost_fields(QuotationSerializer(quote).data, request.user),
+        })
+
+
+class QuotationRestoreView(views.APIView):
+    permission_classes = [require_permission('quotations.delete')]
+
+    def post(self, request, pk):
+        user = request.user
+        company = user.company
+        quote = Quotation.objects.filter(id=pk).first()
+        if not quote:
+            return Response({"error": "Quotation not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        if not user.is_super_admin and (not company or quote.company_id != company.id):
+            return Response({"error": "Unauthorized access."}, status=status.HTTP_403_FORBIDDEN)
+
+        if not quote.is_deleted:
+            return Response({"error": "Quotation is not deleted."}, status=status.HTTP_400_BAD_REQUEST)
+
+        quote.is_deleted = False
+        quote.deleted_by = None
+        quote.deleted_at = None
+        quote.delete_reason = ''
+        quote.save(update_fields=['is_deleted', 'deleted_by', 'deleted_at', 'delete_reason'])
+        return Response(_redact_cost_fields(QuotationSerializer(quote).data, request.user))
 
 
 class QuotationConvertToInvoiceView(views.APIView):
@@ -418,7 +469,7 @@ class QuotationConvertToInvoiceView(views.APIView):
                     status=status.HTTP_403_FORBIDDEN,
                 )
 
-            existing_invoice = Invoice.objects.filter(quotation=quote).first()
+            existing_invoice = Invoice.objects.filter(quotation=quote).exclude(payment_status='CANCELLED').first()
             if quote.status == 'CONVERTED' or existing_invoice:
                 return Response(
                     {
@@ -458,9 +509,18 @@ class QuotationConvertToInvoiceView(views.APIView):
                     company=target_company, doc_type='INVOICE', is_default=True, is_active=True
                 ).first()
 
+            include_terms_raw = request.data.get('include_terms', False)
+            include_terms = str(include_terms_raw).lower() in ('true', '1', 'yes') if isinstance(include_terms_raw, str) else bool(include_terms_raw)
+            req_terms = str(request.data.get('terms_and_conditions') or '').strip()
+            if include_terms:
+                final_terms = req_terms or (quote.terms_and_conditions or '').strip()
+            else:
+                final_terms = ''
+
             inv_snapshot = {}
             if default_inv_tpl and isinstance(default_inv_tpl.layout_json, dict):
-                inv_snapshot = dict(default_inv_tpl.layout_json)
+                import copy
+                inv_snapshot = copy.deepcopy(default_inv_tpl.layout_json)
             elif isinstance(quote.template_snapshot, dict) and quote.template_snapshot:
                 import copy
                 inv_snapshot = copy.deepcopy(quote.template_snapshot)
@@ -472,6 +532,15 @@ class QuotationConvertToInvoiceView(views.APIView):
                             if txt.strip().upper() in ('QUOTATION', 'SALES QUOTATION', 'ESTIMATE'):
                                 el['text'] = 'TAX INVOICE'
                             el['text'] = str(el.get('text') or '').replace('Quote No.', 'Invoice No.').replace('Quote Date', 'Invoice Date')
+
+            if isinstance(inv_snapshot, dict) and inv_snapshot:
+                if not isinstance(inv_snapshot.get('defaults'), dict):
+                    inv_snapshot['defaults'] = {}
+                inv_snapshot['defaults']['terms_and_conditions'] = final_terms
+                if isinstance(inv_snapshot.get('blocks'), list):
+                    for blk in inv_snapshot['blocks']:
+                        if isinstance(blk, dict) and blk.get('id') == 'terms':
+                            blk['visible'] = bool(include_terms and final_terms)
 
             invoice = Invoice.objects.create(
                 company=target_company,
@@ -504,7 +573,7 @@ class QuotationConvertToInvoiceView(views.APIView):
                 hide_cost_in_pdf=quote.hide_cost_in_pdf,
                 payment_status='PENDING',
                 notes=notes,
-                terms_and_conditions=quote.terms_and_conditions,
+                terms_and_conditions=final_terms,
                 template=default_inv_tpl,
                 template_snapshot=inv_snapshot,
             )
@@ -631,8 +700,12 @@ class InvoiceListCreateView(views.APIView):
         if created_by_id and user.role != 'EMPLOYEE':
             qs = qs.filter(created_by_id=created_by_id)
         stat = request.query_params.get('status')
-        if stat and stat != 'ALL':
+        if stat == 'REFUNDED':
+            qs = qs.filter(payment_status__in=['REFUNDED', 'PARTIALLY_REFUNDED'])
+        elif stat and stat != 'ALL':
             qs = qs.filter(payment_status=stat)
+        else:
+            qs = qs.exclude(payment_status='CANCELLED')
         date_from = request.query_params.get('date_from')
         date_to = request.query_params.get('date_to')
         if date_from:
@@ -647,6 +720,8 @@ class InvoiceListCreateView(views.APIView):
             return Response({"error": "No company associated."}, status=status.HTTP_400_BAD_REQUEST)
 
         data = request.data.copy()
+        if 'terms_and_conditions' not in data:
+            data['terms_and_conditions'] = ''
         if not data.get('invoice_number'):
             data['invoice_number'] = generate_invoice_number(company)
         curr = data.get('currency') or getattr(company, 'currency', 'INR') or 'INR'
@@ -793,6 +868,126 @@ class InvoiceDetailView(views.APIView):
         return Response({"message": "Invoice deleted successfully."})
 
 
+class InvoiceCancelView(views.APIView):
+    permission_classes = [require_permission('invoices.cancel')]
+
+    def post(self, request, pk):
+        user = request.user
+        company = user.company
+
+        with transaction.atomic():
+            inv = Invoice.objects.select_for_update().select_related('quotation').filter(id=pk).first()
+            if not inv:
+                return Response({"error": "Invoice not found."}, status=status.HTTP_404_NOT_FOUND)
+
+            if not user.is_super_admin and (not company or inv.company_id != company.id):
+                return Response({"error": "Unauthorized access."}, status=status.HTTP_403_FORBIDDEN)
+
+            if inv.payment_status == 'CANCELLED':
+                return Response({"error": "Invoice is already cancelled."}, status=status.HTTP_400_BAD_REQUEST)
+
+            if float(inv.amount_paid or 0) > 0:
+                return Response(
+                    {"error": "Cannot cancel a bill that already has recorded payments. Please issue a Refund instead."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            reason = str(request.data.get('reason') or request.data.get('cancel_reason') or '').strip()
+            delete_quotation = bool(request.data.get('delete_quotation', False))
+            now = timezone.now()
+
+            inv.payment_status = 'CANCELLED'
+            inv.cancelled_by = user
+            inv.cancelled_at = now
+            inv.cancel_reason = reason
+            inv.save(update_fields=['payment_status', 'cancelled_by', 'cancelled_at', 'cancel_reason'])
+
+            quote_action = 'none'
+            if inv.quotation:
+                quote = inv.quotation
+                if delete_quotation:
+                    quote.status = 'CANCELLED'
+                    quote.is_deleted = True
+                    quote.deleted_by = user
+                    quote.deleted_at = now
+                    quote.delete_reason = reason or f"Linked invoice {inv.invoice_number} cancelled"
+                    quote.save(update_fields=['status', 'is_deleted', 'deleted_by', 'deleted_at', 'delete_reason'])
+                    quote_action = 'deleted'
+                else:
+                    quote.status = 'SENT'
+                    quote.save(update_fields=['status'])
+                    quote_action = 'reverted'
+
+        return Response({
+            "message": "Bill cancelled successfully.",
+            "quotation_action": quote_action,
+            "invoice": _redact_cost_fields(InvoiceSerializer(inv).data, request.user),
+        })
+
+
+class InvoiceRefundView(views.APIView):
+    permission_classes = [require_permission('invoices.refund')]
+
+    def post(self, request, pk):
+        user = request.user
+        company = user.company
+
+        with transaction.atomic():
+            inv = Invoice.objects.select_for_update().filter(id=pk).first()
+            if not inv:
+                return Response({"error": "Invoice not found."}, status=status.HTTP_404_NOT_FOUND)
+
+            if not user.is_super_admin and (not company or inv.company_id != company.id):
+                return Response({"error": "Unauthorized access."}, status=status.HTTP_403_FORBIDDEN)
+
+            if inv.payment_status == 'CANCELLED':
+                return Response({"error": "Cannot refund a cancelled invoice."}, status=status.HTTP_400_BAD_REQUEST)
+
+            paid_dec = Decimal(str(inv.amount_paid or 0))
+            already_refunded = Decimal(str(inv.refunded_amount or 0))
+            max_refundable = max(Decimal('0.00'), paid_dec - already_refunded)
+            if max_refundable <= 0:
+                return Response({"error": "No refundable paid amount remaining on this bill."}, status=status.HTTP_400_BAD_REQUEST)
+
+            try:
+                refund_amt = Decimal(str(request.data.get('amount') or 0))
+            except Exception:
+                return Response({"error": "Invalid refund amount."}, status=status.HTTP_400_BAD_REQUEST)
+
+            if refund_amt <= 0:
+                return Response({"error": "Refund amount must be greater than 0."}, status=status.HTTP_400_BAD_REQUEST)
+            if refund_amt > max_refundable + Decimal('0.01'):
+                return Response(
+                    {"error": f"Refund amount ({refund_amt:.2f}) exceeds refundable paid amount ({max_refundable:.2f})."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            refund_mode = str(request.data.get('refund_mode') or request.data.get('payment_mode') or 'Cash').strip()[:50]
+            refund_ref = str(request.data.get('refund_reference') or '').strip()[:100]
+            refund_reason = str(request.data.get('refund_reason') or request.data.get('reason') or '').strip()
+            if not refund_reason:
+                return Response({"error": "Please enter a refund reason."}, status=status.HTTP_400_BAD_REQUEST)
+
+            new_refunded = min(paid_dec, already_refunded + refund_amt)
+            inv.refunded_amount = new_refunded
+            inv.refund_mode = refund_mode
+            if refund_ref:
+                inv.refund_reference = refund_ref
+            inv.refund_reason = f"{inv.refund_reason}\n{refund_reason}".strip() if inv.refund_reason else refund_reason
+            inv.refunded_at = timezone.now()
+            inv.refunded_by = user
+            inv.payment_status = 'REFUNDED' if (new_refunded + Decimal('0.01') >= paid_dec) else 'PARTIALLY_REFUNDED'
+            inv.save(update_fields=[
+                'refunded_amount', 'refund_mode', 'refund_reference',
+                'refund_reason', 'refunded_at', 'refunded_by', 'payment_status',
+            ])
+
+        return Response({
+            "message": "Refund recorded successfully.",
+            "invoice": _redact_cost_fields(InvoiceSerializer(inv).data, request.user),
+        })
+
+
 class InvoiceRecordPaymentView(views.APIView):
     permission_classes = [require_permission('invoices.record_payment')]
 
@@ -817,6 +1012,12 @@ class InvoiceRecordPaymentView(views.APIView):
 
             if user.role == 'EMPLOYEE' and inv.created_by_id != user.id and (not inv.lead or inv.lead.assigned_to_id != user.id):
                 return Response({"error": "Unauthorized. You can only record payments for your invoices."}, status=status.HTTP_403_FORBIDDEN)
+
+            if inv.payment_status in ('CANCELLED', 'REFUNDED'):
+                return Response(
+                    {"error": f"Cannot record payment on a {inv.payment_status.lower()} invoice."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
             amount = Decimal(str(serializer.validated_data['amount']))
             mode = serializer.validated_data['payment_mode']
@@ -1073,18 +1274,18 @@ class BillingOverviewKPIView(views.APIView):
             })
 
         if user.is_super_admin:
-            q_qs = Quotation.objects.all()
+            q_qs = Quotation.objects.filter(is_deleted=False)
             inv_qs = Invoice.objects.all()
         elif user.role == 'EMPLOYEE':
             # Scoped strictly to employee's own sales and receivables
-            q_qs = Quotation.objects.filter(company=company).filter(
+            q_qs = Quotation.objects.filter(company=company, is_deleted=False).filter(
                 Q(created_by=user) | Q(lead__assigned_to=user)
             )
             inv_qs = Invoice.objects.filter(company=company).filter(
                 Q(created_by=user) | Q(lead__assigned_to=user)
             )
         else:
-            q_qs = Quotation.objects.filter(company=company)
+            q_qs = Quotation.objects.filter(company=company, is_deleted=False)
             inv_qs = Invoice.objects.filter(company=company)
 
         date_from = request.query_params.get('date_from')
@@ -1105,28 +1306,34 @@ class BillingOverviewKPIView(views.APIView):
             curr = (row['currency'] or target_currency).strip().upper()
             q_by_curr[curr] = q_by_curr.get(curr, 0.0) + float(row['total_val'] or 0.0)
 
-        inv_count = inv_qs.count()
+        active_inv_qs = inv_qs.exclude(payment_status='CANCELLED')
+        inv_count = active_inv_qs.count()
         billed_by_curr = {}
         paid_by_curr = {}
+        refunded_by_curr = {}
         pending_by_curr = {}
-        for row in inv_qs.values('currency').annotate(
-            total_billed=Sum('grand_total'),
-            total_paid=Sum('amount_paid'),
-        ):
-            curr = (row['currency'] or target_currency).strip().upper()
-            b = float(row['total_billed'] or 0.0)
-            p = float(row['total_paid'] or 0.0)
-            billed_by_curr[curr] = billed_by_curr.get(curr, 0.0) + b
-            paid_by_curr[curr] = paid_by_curr.get(curr, 0.0) + p
-            pending_by_curr[curr] = pending_by_curr.get(curr, 0.0) + max(0.0, b - p)
+        for inv in active_inv_qs.only('currency', 'grand_total', 'amount_paid', 'refunded_amount', 'payment_status'):
+            curr = (inv.currency or target_currency).strip().upper()
+            gt = float(inv.grand_total or 0.0)
+            paid = float(inv.amount_paid or 0.0)
+            ref = float(inv.refunded_amount or 0.0)
+            net_inv = max(0.0, gt - ref)
+            net_paid = max(0.0, paid - ref)
+            bal = 0.0 if inv.payment_status in ('REFUNDED', 'PARTIALLY_REFUNDED') else max(0.0, gt - paid)
+            billed_by_curr[curr] = billed_by_curr.get(curr, 0.0) + net_inv
+            paid_by_curr[curr] = paid_by_curr.get(curr, 0.0) + net_paid
+            if ref > 0:
+                refunded_by_curr[curr] = refunded_by_curr.get(curr, 0.0) + ref
+            pending_by_curr[curr] = pending_by_curr.get(curr, 0.0) + bal
 
         total_quote_val, q_fx, q_text, q_items = build_fx_metric(q_by_curr, target_currency, target_symbol, rates)
         total_billed, inv_fx, inv_text, inv_items = build_fx_metric(billed_by_curr, target_currency, target_symbol, rates)
         total_paid, paid_fx, paid_text, paid_items = build_fx_metric(paid_by_curr, target_currency, target_symbol, rates)
+        total_refunded, ref_fx, ref_text, ref_items = build_fx_metric(refunded_by_curr, target_currency, target_symbol, rates)
         pending_receivables, pend_fx, pend_text, pend_items = build_fx_metric(pending_by_curr, target_currency, target_symbol, rates)
 
-        paid_inv_count = inv_qs.filter(payment_status='PAID').count()
-        pending_inv_count = inv_qs.filter(payment_status__in=['PENDING', 'PARTIAL']).count()
+        paid_inv_count = active_inv_qs.filter(payment_status='PAID').count()
+        pending_inv_count = active_inv_qs.filter(payment_status__in=['PENDING', 'PARTIAL']).count()
 
         return Response({
             "quotation_count": q_count,
@@ -1134,14 +1341,17 @@ class BillingOverviewKPIView(views.APIView):
             "invoice_count": inv_count,
             "total_billed": total_billed,
             "total_collected": total_paid,
+            "total_refunded": total_refunded,
             "pending_receivables": pending_receivables,
             "paid_invoice_count": paid_inv_count,
             "pending_invoice_count": pending_inv_count,
             "target_currency": target_currency,
             "target_currency_symbol": target_symbol,
-            "has_fx_conversion": q_fx or inv_fx or paid_fx or pend_fx,
+            "has_fx_conversion": q_fx or inv_fx or paid_fx or ref_fx or pend_fx,
             "fx_breakdown": {
                 "quotations_text": q_text,
+                "refunded_text": ref_text,
+                "refunded_items": ref_items,
                 "invoiced_text": inv_text,
                 "collected_text": paid_text,
                 "pending_text": pend_text,
@@ -1162,7 +1372,11 @@ class DocumentTemplateListCreateView(views.APIView):
                 'invoices.view', 'invoices.create',
                 'receipts.view_print', 'receipts.create',
             )()]
-        return [require_permission('templates.manage')()]
+        return [require_any_permission(
+            'templates.manage',
+            'quotations.create', 'quotations.edit', 'quotations.convert_to_invoice',
+            'invoices.create', 'invoices.edit',
+        )()]
 
     def get(self, request):
         company = request.user.company
@@ -1204,7 +1418,11 @@ class DocumentTemplateDetailView(views.APIView):
                 'invoices.view', 'invoices.create',
                 'receipts.view_print', 'receipts.create',
             )()]
-        return [require_permission('templates.manage')()]
+        return [require_any_permission(
+            'templates.manage',
+            'quotations.create', 'quotations.edit', 'quotations.convert_to_invoice',
+            'invoices.create', 'invoices.edit',
+        )()]
 
     def _get_obj(self, request, pk):
         return DocumentTemplate.objects.filter(id=pk, company=request.user.company).first()
