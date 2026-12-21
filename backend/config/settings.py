@@ -76,8 +76,8 @@ TEMPLATES = [
 WSGI_APPLICATION = 'config.wsgi.application'
 
 # Database
-# Auto-configure Render PostgreSQL if DATABASE_URL is set; otherwise SQLite/MySQL fallback
-DATABASE_URL = os.environ.get('DATABASE_URL')
+# Auto-configure Render/Railway PostgreSQL or MySQL if DATABASE_URL/MYSQL_URL is set; otherwise SQLite/MySQL fallback
+DATABASE_URL = os.environ.get('DATABASE_URL') or os.environ.get('MYSQL_URL')
 
 if DATABASE_URL:
     DATABASES = {
