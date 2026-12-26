@@ -34,6 +34,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
 
   Position? _currentPosition;
   bool _isDetectingGps = false;
+  bool _isPunchBusy = false;
   String? _gpsError;
 
   BranchModel? _closestBranch;
@@ -139,15 +140,35 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
     String initialAddress = '',
   }) async {
     final attP = context.read<AttendanceProvider>();
-    final initialShops = await attP.fetchFieldShops();
+    final initialShops = await attP.fetchFieldShops(forAutocomplete: true);
     if (!mounted) return null;
 
     final shopNameCtrl = TextEditingController(text: initialShopName);
+    final contactPersonCtrl = TextEditingController();
     final shopFocusNode = FocusNode();
     final phoneCtrl = TextEditingController(text: initialClientPhone);
     final addressCtrl = TextEditingController(text: initialAddress);
     final noteCtrl = TextEditingController();
     String? errMsg;
+    bool submitted = false;
+    FieldShopModel? phoneMatchShop;
+
+    String phoneTail(String raw) {
+      final d = raw.replaceAll(RegExp(r'\D+'), '');
+      if (d.length < 7) return '';
+      return d.length >= 10 ? d.substring(d.length - 10) : d;
+    }
+
+    FieldShopModel? findByPhone(String raw) {
+      final tail = phoneTail(raw);
+      if (tail.isEmpty) return null;
+      for (final s in initialShops) {
+        if (phoneTail(s.clientPhone) == tail) {
+          return s;
+        }
+      }
+      return null;
+    }
 
     final result = await showDialog<Map<String, String>>(
       context: context,
@@ -189,7 +210,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                                 style: GoogleFonts.inter(fontSize: 15.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
                               ),
                               Text(
-                                'Select a saved shop from dropdown or type a new one',
+                                'Select a saved client/site or enter a new one',
                                 style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
                               ),
                             ],
@@ -220,17 +241,21 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                             if (initialShops.length < 100) {
                               return localMatches;
                             }
-                            return await attP.fetchFieldShops(search: q);
+                            return await attP.fetchFieldShops(search: q, forAutocomplete: true);
                           },
                           onSelected: (FieldShopModel selected) {
                             setDlgState(() {
                               shopNameCtrl.text = selected.shopName;
+                              if (selected.contactPerson.isNotEmpty) {
+                                contactPersonCtrl.text = selected.contactPerson;
+                              }
                               if (selected.clientPhone.isNotEmpty) {
                                 phoneCtrl.text = selected.clientPhone;
                               }
                               if (selected.address.isNotEmpty) {
                                 addressCtrl.text = selected.address;
                               }
+                              phoneMatchShop = null;
                               errMsg = null;
                             });
                             shopFocusNode.unfocus();
@@ -242,8 +267,8 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                               onChanged: (_) => setDlgState(() => errMsg = null),
                               style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600),
                               decoration: InputDecoration(
-                                labelText: 'Shop / Client Name *',
-                                hintText: 'Search or select saved shop...',
+                                labelText: 'Client / Site / Shop Name *',
+                                hintText: 'Search or enter client, site, or shop...',
                                 prefixIcon: const Icon(Icons.search_rounded, size: 18),
                                 suffixIcon: controller.text.isNotEmpty
                                     ? IconButton(
@@ -338,8 +363,32 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                     ),
                     const SizedBox(height: 12),
                     TextField(
+                      controller: contactPersonCtrl,
+                      style: GoogleFonts.inter(fontSize: 13),
+                      decoration: InputDecoration(
+                        labelText: 'Contact Person (Optional)',
+                        hintText: 'e.g. Store manager or owner name',
+                        prefixIcon: const Icon(Icons.person_outline_rounded, size: 18),
+                        isDense: true,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
                       controller: phoneCtrl,
                       keyboardType: TextInputType.phone,
+                      onChanged: (val) {
+                        final matched = findByPhone(val);
+                        setDlgState(() {
+                          // Only show banner if matched shop differs from what's already filled
+                          if (matched != null &&
+                              matched.shopName.trim().toLowerCase() != shopNameCtrl.text.trim().toLowerCase()) {
+                            phoneMatchShop = matched;
+                          } else {
+                            phoneMatchShop = null;
+                          }
+                        });
+                      },
                       style: GoogleFonts.inter(fontSize: 13),
                       decoration: InputDecoration(
                         labelText: 'Client Phone Number',
@@ -349,37 +398,68 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: addressCtrl,
-                      maxLines: 2,
-                      style: GoogleFonts.inter(fontSize: 12.5),
-                      decoration: InputDecoration(
-                        labelText: 'Shop Address (Optional)',
-                        hintText: 'Leave blank to auto-detect from live GPS',
-                        prefixIcon: const Icon(Icons.location_on_outlined, size: 18),
-                        isDense: true,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                    ),
-                    if (isCheckOut && isEarlyCheckout) ...[
-                      const SizedBox(height: 12),
+                    if (phoneMatchShop != null) ...[
+                      const SizedBox(height: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFFFBEB),
+                          color: const Color(0xFFEFF6FF),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.45)),
+                          border: Border.all(color: const Color(0xFF93C5FD)),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.warning_amber_rounded, size: 17, color: Color(0xFFD97706)),
+                            const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFF2563EB)),
                             const SizedBox(width: 8),
                             Expanded(
-                              child: Text(
-                                'Early Check-Out (before $shiftEnd) — Please enter your checkout reason below.',
-                                style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w600, color: const Color(0xFF92400E)),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Existing client found: ${phoneMatchShop!.shopName}',
+                                    style: GoogleFonts.inter(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: const Color(0xFF1E3A8A),
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  if (phoneMatchShop!.contactPerson.isNotEmpty || phoneMatchShop!.address.isNotEmpty)
+                                    Text(
+                                      [
+                                        if (phoneMatchShop!.contactPerson.isNotEmpty) 'Contact: ${phoneMatchShop!.contactPerson}',
+                                        if (phoneMatchShop!.address.isNotEmpty) phoneMatchShop!.address,
+                                      ].join(' • '),
+                                      style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF3B82F6)),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                ],
                               ),
+                            ),
+                            const SizedBox(width: 8),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                backgroundColor: const Color(0xFF2563EB),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                              ),
+                              onPressed: () {
+                                final m = phoneMatchShop!;
+                                setDlgState(() {
+                                  shopNameCtrl.text = m.shopName;
+                                  if (m.contactPerson.isNotEmpty) contactPersonCtrl.text = m.contactPerson;
+                                  if (m.clientPhone.isNotEmpty) phoneCtrl.text = m.clientPhone;
+                                  if (m.address.isNotEmpty) addressCtrl.text = m.address;
+                                  phoneMatchShop = null;
+                                  errMsg = null;
+                                });
+                              },
+                              child: Text('Auto-Fill', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
                             ),
                           ],
                         ),
@@ -387,23 +467,29 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                     ],
                     const SizedBox(height: 12),
                     TextField(
+                      controller: addressCtrl,
+                      maxLines: 2,
+                      style: GoogleFonts.inter(fontSize: 12.5),
+                      decoration: InputDecoration(
+                        labelText: 'Location / Address (Optional)',
+                        hintText: 'Leave blank to auto-detect from live GPS',
+                        prefixIcon: const Icon(Icons.location_on_outlined, size: 18),
+                        isDense: true,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
                       controller: noteCtrl,
                       maxLines: 2,
                       onChanged: (_) => setDlgState(() => errMsg = null),
                       style: GoogleFonts.inter(fontSize: 12.5),
                       decoration: InputDecoration(
-                        labelText: isCheckOut
-                            ? (isEarlyCheckout ? 'Check-Out Reason *' : 'Check-Out Reason / Note')
-                            : 'Note / Visit Remarks (Optional)',
+                        labelText: 'Visit Notes / Remarks (Optional)',
                         hintText: isCheckOut
-                            ? (isEarlyCheckout
-                                ? 'Why are you checking out early? (e.g. client visit done, break, personal work)'
-                                : 'Enter checkout reason or visit summary...')
-                            : 'e.g. First visit, discussed quotation, collected order...',
-                        prefixIcon: Icon(
-                          isCheckOut ? Icons.edit_note_rounded : Icons.notes_rounded,
-                          size: 18,
-                        ),
+                            ? 'e.g. Meeting completed, quotation requested, follow-up next week...'
+                            : 'e.g. First visit, site inspection, client demo...',
+                        prefixIcon: const Icon(Icons.notes_rounded, size: 18),
                         isDense: true,
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                       ),
@@ -434,22 +520,22 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                             isCheckOut ? 'Confirm Check Out' : 'Confirm Check In',
                             style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700),
                           ),
-                          onPressed: () {
-                            if (shopNameCtrl.text.trim().isEmpty) {
-                              setDlgState(() => errMsg = 'Please enter the shop or client name.');
-                              return;
-                            }
-                            if (isEarlyCheckout && noteCtrl.text.trim().isEmpty) {
-                              setDlgState(() => errMsg = 'Please enter a note/reason for early check-out.');
-                              return;
-                            }
-                            Navigator.pop(ctx, {
-                              'shop_name': shopNameCtrl.text.trim(),
-                              'client_phone': phoneCtrl.text.trim(),
-                              'address': addressCtrl.text.trim(),
-                              'notes': noteCtrl.text.trim(),
-                            });
-                          },
+                          onPressed: submitted
+                              ? null
+                              : () {
+                                  if (shopNameCtrl.text.trim().isEmpty) {
+                                    setDlgState(() => errMsg = 'Please enter the client, site, or shop name.');
+                                    return;
+                                  }
+                                  setDlgState(() => submitted = true);
+                                  Navigator.pop(ctx, {
+                                    'shop_name': shopNameCtrl.text.trim(),
+                                    'contact_person': contactPersonCtrl.text.trim(),
+                                    'client_phone': phoneCtrl.text.trim(),
+                                    'address': addressCtrl.text.trim(),
+                                    'notes': noteCtrl.text.trim(),
+                                  });
+                                },
                         ),
                       ],
                     ),
@@ -462,15 +548,28 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
       ),
     );
 
-    shopFocusNode.dispose();
-    shopNameCtrl.dispose();
-    phoneCtrl.dispose();
-    addressCtrl.dispose();
-    noteCtrl.dispose();
+    Future.delayed(const Duration(milliseconds: 300), () {
+      shopFocusNode.dispose();
+      shopNameCtrl.dispose();
+      contactPersonCtrl.dispose();
+      phoneCtrl.dispose();
+      addressCtrl.dispose();
+      noteCtrl.dispose();
+    });
     return result;
   }
 
   Future<void> _handlePunchIn(bool isFieldStaff) async {
+    if (_isPunchBusy) return;
+    setState(() => _isPunchBusy = true);
+    try {
+      await _runPunchIn(isFieldStaff);
+    } finally {
+      if (mounted) setState(() => _isPunchBusy = false);
+    }
+  }
+
+  Future<void> _runPunchIn(bool isFieldStaff) async {
     // Always acquire a fresh high-precision GPS fix before check-in
     await _detectLocation();
     if (!mounted) return;
@@ -560,6 +659,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
 
     final attP = context.read<AttendanceProvider>();
     String shopName = '';
+    String contactPerson = '';
     String clientPhone = '';
     String notes = '';
     String addressLabel = isFieldStaff
@@ -570,6 +670,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
       final shopData = await _showFieldShopPopup(isCheckOut: false);
       if (shopData == null || !mounted) return;
       shopName = shopData['shop_name'] ?? '';
+      contactPerson = shopData['contact_person'] ?? '';
       clientPhone = shopData['client_phone'] ?? '';
       addressLabel = shopData['address'] ?? '';
       notes = shopData['notes'] ?? '';
@@ -580,6 +681,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
       longitude: _currentPosition!.longitude,
       address: addressLabel,
       shopName: shopName,
+      contactPerson: contactPerson,
       clientPhone: clientPhone,
       notes: notes,
       accuracy: _currentPosition!.accuracy,
@@ -603,6 +705,16 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
   }
 
   Future<void> _handlePunchOut() async {
+    if (_isPunchBusy) return;
+    setState(() => _isPunchBusy = true);
+    try {
+      await _runPunchOut();
+    } finally {
+      if (mounted) setState(() => _isPunchBusy = false);
+    }
+  }
+
+  Future<void> _runPunchOut() async {
     if (_currentPosition == null) {
       await _detectLocation();
     }
@@ -621,6 +733,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
     }
 
     String shopName = '';
+    String contactPerson = '';
     String clientPhone = '';
     String outAddress = attP.isFieldStaff
         ? ''
@@ -639,6 +752,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
       );
       if (shopData == null || !mounted) return;
       shopName = shopData['shop_name'] ?? '';
+      contactPerson = shopData['contact_person'] ?? '';
       clientPhone = shopData['client_phone'] ?? '';
       outAddress = shopData['address'] ?? '';
       outNotes = shopData['notes'] ?? '';
@@ -721,6 +835,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
       longitude: _currentPosition?.longitude,
       address: outAddress,
       shopName: shopName,
+      contactPerson: contactPerson,
       clientPhone: clientPhone,
       notes: outNotes,
     );
@@ -979,8 +1094,8 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
             Row(
               children: [
                 Expanded(
-                  child: attP.isLoading
-                      ? const Center(child: CircularProgressIndicator())
+                  child: (attP.isLoading || _isPunchBusy)
+                      ? const Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5)))
                       : GradientPrimaryButton(
                           text: 'Check In',
                           icon: Icons.fingerprint_rounded,
@@ -1049,8 +1164,8 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                     ),
                   ],
                 ),
-                attP.isLoading
-                    ? const CircularProgressIndicator()
+                (attP.isLoading || _isPunchBusy)
+                    ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5))
                     : GlassSecondaryButton(
                         text: 'Check Out',
                         icon: Icons.logout_rounded,
@@ -1092,7 +1207,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  attP.isLoading
+                  (attP.isLoading || _isPunchBusy)
                       ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
                       : GradientPrimaryButton(
                           text: 'Check In',

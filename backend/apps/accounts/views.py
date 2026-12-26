@@ -104,23 +104,28 @@ class EmployeeListCreateView(views.APIView):
         else:
             employees = User.objects.filter(company=company, role__in=['COMPANY_ADMIN', 'MANAGER', 'EMPLOYEE'])
             
-            # Optional query filters
-            role = request.query_params.get('role')
-            if role:
-                employees = employees.filter(role=role)
-            branch_id = request.query_params.get('branch')
-            if branch_id and branch_id != 'ALL':
-                employees = employees.filter(branch_id=branch_id)
-            team_id = request.query_params.get('team')
-            if team_id:
-                employees = employees.filter(employee_profile__team_id=team_id)
-            search = request.query_params.get('search')
-            if search:
-                employees = employees.filter(
-                    models.Q(first_name__icontains=search) |
-                    models.Q(last_name__icontains=search) |
-                    models.Q(email__icontains=search)
-                )
+        # Optional query filters
+        role = request.query_params.get('role')
+        if role:
+            employees = employees.filter(role=role)
+        branch_id = request.query_params.get('branch')
+        if branch_id and branch_id != 'ALL':
+            employees = employees.filter(branch_id=branch_id)
+        team_id = request.query_params.get('team')
+        if team_id:
+            employees = employees.filter(employee_profile__team_id=team_id)
+        status_filter = (request.query_params.get('status') or '').strip().lower()
+        if status_filter == 'active':
+            employees = employees.filter(is_active=True)
+        elif status_filter == 'inactive':
+            employees = employees.filter(is_active=False)
+        search = request.query_params.get('search')
+        if search:
+            employees = employees.filter(
+                models.Q(first_name__icontains=search) |
+                models.Q(last_name__icontains=search) |
+                models.Q(email__icontains=search)
+            )
 
         serializer = EmployeeListSerializer(employees.select_related('branch', 'employee_profile').order_by('-created_at'), many=True)
         return Response(serializer.data)
@@ -624,16 +629,41 @@ def _reverse_geocode_place(lat, lng):
         return ''
 
 
-def _upsert_field_shop(company, user, shop_name, client_phone='', address='', lat=None, lng=None):
-    """Auto-save or update a visited shop in the company's FieldShop directory."""
+def _phone_digits_tail(phone):
+    import re
+    digits = re.sub(r'\D+', '', str(phone or ''))
+    if len(digits) < 7:
+        return ''
+    return digits[-10:] if len(digits) >= 10 else digits
+
+
+def _find_field_shop_by_phone(company, client_phone):
+    tail = _phone_digits_tail(client_phone)
+    if not company or not tail:
+        return None
+    for candidate in FieldShop.objects.filter(company=company).exclude(client_phone='').only(
+        'id', 'shop_name', 'contact_person', 'client_phone', 'address', 'visit_count', 'last_visited_at', 'latitude', 'longitude'
+    ):
+        if _phone_digits_tail(candidate.client_phone) == tail:
+            return candidate
+    return None
+
+
+def _upsert_field_shop(company, user, shop_name, client_phone='', address='', lat=None, lng=None, contact_person=''):
+    """Auto-save or update a visited client in the company's FieldShop directory (deduped by phone then name)."""
     clean_name = (shop_name or '').strip()
+    clean_contact = (contact_person or '').strip()[:150]
     if not company or not clean_name:
         return None
     now = timezone.now()
-    existing = FieldShop.objects.filter(company=company, shop_name__iexact=clean_name).first()
+    existing = _find_field_shop_by_phone(company, client_phone)
+    if not existing:
+        existing = FieldShop.objects.filter(company=company, shop_name__iexact=clean_name).first()
     if existing:
         existing.visit_count = (existing.visit_count or 0) + 1
         existing.last_visited_at = now
+        if clean_contact:
+            existing.contact_person = clean_contact
         if client_phone:
             existing.client_phone = client_phone[:32]
         if address:
@@ -641,11 +671,15 @@ def _upsert_field_shop(company, user, shop_name, client_phone='', address='', la
         if lat is not None and lng is not None:
             existing.latitude = lat
             existing.longitude = lng
-        existing.save(update_fields=['visit_count', 'last_visited_at', 'client_phone', 'address', 'latitude', 'longitude'])
+        existing.save(update_fields=[
+            'visit_count', 'last_visited_at', 'contact_person',
+            'client_phone', 'address', 'latitude', 'longitude',
+        ])
         return existing
     return FieldShop.objects.create(
         company=company,
         shop_name=clean_name[:200],
+        contact_person=clean_contact,
         client_phone=(client_phone or '')[:32],
         address=(address or '')[:500],
         latitude=lat,
@@ -715,6 +749,7 @@ class AttendanceCheckInView(views.APIView):
             if resolved_place:
                 address = resolved_place
         shop_name = (request.data.get('shop_name') or '').strip()[:200]
+        contact_person = (request.data.get('contact_person') or '').strip()[:150]
         client_phone = (request.data.get('client_phone') or '').strip()[:32]
         notes = (request.data.get('notes') or '').strip()
         is_mocked = bool(request.data.get('is_mocked', False))
@@ -832,7 +867,10 @@ class AttendanceCheckInView(views.APIView):
         att.save()
 
         if shop_name:
-            _upsert_field_shop(company, user, shop_name, client_phone, address, lat, lng)
+            _upsert_field_shop(
+                company, user, shop_name, client_phone, address, lat, lng,
+                contact_person=contact_person,
+            )
 
         return Response(AttendanceRecordSerializer(att).data, status=status.HTTP_200_OK)
 
@@ -863,12 +901,14 @@ class AttendanceCheckOutView(views.APIView):
             if resolved_place:
                 address = resolved_place
         shop_name = (request.data.get('shop_name') or '').strip()[:200]
+        contact_person = (request.data.get('contact_person') or '').strip()[:150]
         client_phone = (request.data.get('client_phone') or '').strip()[:32]
         notes = (request.data.get('notes') or '').strip()
 
         profile = getattr(user, 'employee_profile', None)
+        tracking_mode, _ = _resolve_user_tracking_mode(user)
         shift_end = profile.shift_end_time if profile and profile.shift_end_time else None
-        if shift_end and local_now.time() < shift_end and not notes:
+        if tracking_mode != 'FIELD_STAFF' and shift_end and local_now.time() < shift_end and not notes:
             return Response(
                 {"error": "Please provide a reason for checking out before office shift end time."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -889,7 +929,10 @@ class AttendanceCheckOutView(views.APIView):
         att.save()
 
         if shop_name:
-            _upsert_field_shop(user.company, user, shop_name, client_phone, address, lat, lng)
+            _upsert_field_shop(
+                user.company, user, shop_name, client_phone, address, lat, lng,
+                contact_person=contact_person,
+            )
 
         return Response(AttendanceRecordSerializer(att).data, status=status.HTTP_200_OK)
 
@@ -943,14 +986,36 @@ class FieldShopListView(views.APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        company = request.user.company
+        user = request.user
+        company = user.company
         if not company:
             return Response([])
+
+        can_view_all = (
+            getattr(user, 'is_super_admin', False)
+            or getattr(user, 'is_company_admin', False)
+            or getattr(user, 'role', '') == 'MANAGER'
+            or user.has_permission('attendance.view_team_board')
+        )
+        # Check-in/out search dropdown passes ?scope=all so employees can search & auto-fill shared company clients
+        scope = (request.query_params.get('scope') or '').strip().lower()
+        employee_id_param = (request.query_params.get('employee_id') or '').strip()
+
+        # Determine which user_id to scope visit history / visible clients to
+        scoped_user_id = None
+        if scope == 'all':
+            scoped_user_id = None
+        elif not can_view_all:
+            scoped_user_id = user.id
+        elif employee_id_param and employee_id_param.upper() != 'ALL':
+            scoped_user_id = employee_id_param
+
         qs = FieldShop.objects.filter(company=company).select_related('created_by')
         search = (request.query_params.get('search') or '').strip()
         if search:
             qs = qs.filter(
                 models.Q(shop_name__icontains=search) |
+                models.Q(contact_person__icontains=search) |
                 models.Q(client_phone__icontains=search) |
                 models.Q(address__icontains=search) |
                 models.Q(notes__icontains=search)
@@ -962,42 +1027,58 @@ class FieldShopListView(views.APIView):
             qs = qs.filter(converted_lead__isnull=False, converted_customer__isnull=True)
         elif crm_status == 'VISITED':
             qs = qs.filter(converted_lead__isnull=True, converted_customer__isnull=True)
+
+        # Fetch attendance records once for visit history & per-employee scoping
+        att_qs = (
+            AttendanceRecord.objects.filter(company=company)
+            .exclude(check_in_shop_name='', check_out_shop_name='')
+            .select_related('user')
+            .order_by('-date', '-check_in_time')
+        )
+        if scoped_user_id is not None:
+            att_qs = att_qs.filter(user_id=scoped_user_id)
+
+        att_records = list(att_qs[:600])
+        visited_shop_keys_for_scope = set()
+        visit_history_map = {}
+        for rec in att_records:
+            in_key = (rec.check_in_shop_name or '').strip().lower()
+            out_key = (rec.check_out_shop_name or '').strip().lower()
+            matched_keys = {k for k in (in_key, out_key) if k}
+            if not matched_keys:
+                continue
+            visited_shop_keys_for_scope.update(matched_keys)
+            entry = {
+                'id': str(rec.id),
+                'employee_id': str(rec.user_id),
+                'employee_name': rec.user.full_name or rec.user.email,
+                'date': str(rec.date),
+                'check_in_time': rec.check_in_time.isoformat() if rec.check_in_time else None,
+                'check_out_time': rec.check_out_time.isoformat() if rec.check_out_time else None,
+                'working_hours': float(rec.working_hours or 0),
+                'status': 'ACTIVE' if (rec.check_in_time and not rec.check_out_time) else rec.status,
+                'notes': rec.notes or '',
+                'address': rec.check_in_address or rec.check_out_address or '',
+            }
+            for k in matched_keys:
+                visit_history_map.setdefault(k, []).append(entry)
+
         limit = 50 if search else 200
         shops = list(qs.order_by('-last_visited_at', 'shop_name')[:limit])
 
-        # Build visit history map in one query (no N+1)
-        shop_keys = {(s.shop_name or '').strip().lower() for s in shops if s.shop_name}
-        visit_history_map = {}
-        if shop_keys:
-            att_qs = (
-                AttendanceRecord.objects.filter(company=company)
-                .exclude(check_in_shop_name='', check_out_shop_name='')
-                .select_related('user')
-                .order_by('-date', '-check_in_time')[:500]
-            )
-            for rec in att_qs:
-                in_key = (rec.check_in_shop_name or '').strip().lower()
-                out_key = (rec.check_out_shop_name or '').strip().lower()
-                matched_keys = set()
-                if in_key in shop_keys:
-                    matched_keys.add(in_key)
-                if out_key in shop_keys:
-                    matched_keys.add(out_key)
-                if not matched_keys:
-                    continue
-                entry = {
-                    'id': str(rec.id),
-                    'employee_name': rec.user.full_name or rec.user.email,
-                    'date': str(rec.date),
-                    'check_in_time': rec.check_in_time.isoformat() if rec.check_in_time else None,
-                    'check_out_time': rec.check_out_time.isoformat() if rec.check_out_time else None,
-                    'working_hours': float(rec.working_hours or 0),
-                    'status': 'ACTIVE' if (rec.check_in_time and not rec.check_out_time) else rec.status,
-                    'notes': rec.notes or '',
-                    'address': rec.check_in_address or rec.check_out_address or '',
-                }
-                for k in matched_keys:
-                    visit_history_map.setdefault(k, []).append(entry)
+        # Apply Option A per-employee filtering when scoped to a specific user
+        if scoped_user_id is not None:
+            scoped_uid_str = str(scoped_user_id)
+            filtered_shops = []
+            for s in shops:
+                s_key = (s.shop_name or '').strip().lower()
+                if str(s.created_by_id or '') == scoped_uid_str or s_key in visited_shop_keys_for_scope:
+                    # Reflect only the scoped employee's visit count in the response
+                    scoped_hist = visit_history_map.get(s_key, [])
+                    if scoped_hist:
+                        s.visit_count = len(scoped_hist)
+                    filtered_shops.append(s)
+            shops = filtered_shops
 
         return Response(
             FieldShopSerializer(
@@ -1013,13 +1094,24 @@ class FieldShopListView(views.APIView):
             return Response({"error": "No company associated with user."}, status=status.HTTP_400_BAD_REQUEST)
         shop_name = (request.data.get('shop_name') or '').strip()[:200]
         if not shop_name:
-            return Response({"error": "Shop / company name is required."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"error": "Client / location name is required."}, status=status.HTTP_400_BAD_REQUEST)
+        contact_person = (request.data.get('contact_person') or '').strip()[:150]
         client_phone = (request.data.get('client_phone') or '').strip()[:32]
         address = (request.data.get('address') or '').strip()[:500]
         notes = (request.data.get('notes') or '').strip()
+        dup = _find_field_shop_by_phone(company, client_phone)
+        if dup:
+            return Response(
+                {
+                    "error": f"A client with this phone number already exists: '{dup.shop_name}'.",
+                    "existing_shop": FieldShopSerializer(dup).data,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         shop = FieldShop.objects.create(
             company=company,
             shop_name=shop_name,
+            contact_person=contact_person,
             client_phone=client_phone,
             address=address,
             notes=notes,
@@ -1042,12 +1134,14 @@ class FieldShopDetailView(views.APIView):
     def patch(self, request, pk):
         shop = self._get_shop(request, pk)
         if not shop:
-            return Response({"error": "Shop not found."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"error": "Client visit record not found."}, status=status.HTTP_404_NOT_FOUND)
         if 'shop_name' in request.data:
             name = (request.data.get('shop_name') or '').strip()[:200]
             if not name:
-                return Response({"error": "Shop / company name cannot be empty."}, status=status.HTTP_400_BAD_REQUEST)
+                return Response({"error": "Client / location name cannot be empty."}, status=status.HTTP_400_BAD_REQUEST)
             shop.shop_name = name
+        if 'contact_person' in request.data:
+            shop.contact_person = (request.data.get('contact_person') or '').strip()[:150]
         if 'client_phone' in request.data:
             shop.client_phone = (request.data.get('client_phone') or '').strip()[:32]
         if 'address' in request.data:
@@ -1058,9 +1152,35 @@ class FieldShopDetailView(views.APIView):
         return Response(FieldShopSerializer(shop).data, status=status.HTTP_200_OK)
 
     def delete(self, request, pk):
+        user = request.user
         shop = self._get_shop(request, pk)
         if not shop:
-            return Response({"error": "Shop not found."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"error": "Client visit record not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        is_admin_or_mgr = (
+            getattr(user, 'is_super_admin', False)
+            or getattr(user, 'is_company_admin', False)
+            or getattr(user, 'role', '') == 'MANAGER'
+            or user.has_permission('attendance.view_team_board')
+        )
+        if not is_admin_or_mgr:
+            if shop.created_by_id != user.id:
+                return Response(
+                    {"error": "Only admins or the employee who created this client record can delete it."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            other_visited = AttendanceRecord.objects.filter(
+                company=user.company
+            ).exclude(user=user).filter(
+                models.Q(check_in_shop_name__iexact=shop.shop_name) |
+                models.Q(check_out_shop_name__iexact=shop.shop_name)
+            ).exists()
+            if other_visited:
+                return Response(
+                    {"error": "Other employees have also visited this client. Only an Admin can delete it."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
         shop.delete()
         return Response({"status": "deleted"}, status=status.HTTP_200_OK)
 
@@ -1085,6 +1205,8 @@ class FieldShopConvertView(views.APIView):
 
         # Allow inline edits during conversion and persist them back to the shop
         shop_name = (request.data.get('shop_name') or shop.shop_name or '').strip()[:200]
+        contact_person = (request.data.get('contact_person') if 'contact_person' in request.data else shop.contact_person) or ''
+        contact_person = contact_person.strip()[:150]
         client_phone = (request.data.get('client_phone') if 'client_phone' in request.data else shop.client_phone) or ''
         client_phone = client_phone.strip()[:32]
         address = (request.data.get('address') if 'address' in request.data else shop.address) or ''
@@ -1100,7 +1222,7 @@ class FieldShopConvertView(views.APIView):
             branch = getattr(request.user, 'branch', None)
 
         if not shop_name:
-            return Response({"error": "Shop / company name is required."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"error": "Client / location name is required."}, status=status.HTTP_400_BAD_REQUEST)
         if not client_phone:
             return Response({"error": "Client phone number is required to convert."}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1108,14 +1230,17 @@ class FieldShopConvertView(views.APIView):
         norm_phone = f"+{digits}" if digits else client_phone
 
         shop.shop_name = shop_name
+        shop.contact_person = contact_person
         shop.client_phone = client_phone
         shop.address = address
         shop.notes = notes
 
+        display_person = contact_person or shop_name
+
         if target == 'lead':
             if shop.converted_lead_id:
                 return Response(
-                    {"error": "This shop has already been converted to a Lead.", "shop": FieldShopSerializer(shop).data},
+                    {"error": "This client has already been converted to a Lead.", "shop": FieldShopSerializer(shop).data},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             existing_lead = Lead.objects.filter(company=company, normalized_phone=norm_phone).first()
@@ -1125,7 +1250,7 @@ class FieldShopConvertView(views.APIView):
                 lead = Lead.objects.create(
                     company=company,
                     branch=branch,
-                    first_name=shop_name[:128],
+                    first_name=display_person[:128],
                     business_name=shop_name[:255],
                     raw_phone=client_phone,
                     normalized_phone=norm_phone,
@@ -1306,6 +1431,7 @@ class AttendanceAdminRecordsView(views.APIView):
             for emp in staff_qs:
                 prof = getattr(emp, 'employee_profile', None)
                 dept = prof.department if prof else None
+                resolved_mode, resolved_dept_name = _resolve_user_tracking_mode(emp)
                 serialized_records.append({
                     'id': f'absent-{emp.id}',
                     'user': str(emp.id),
@@ -1313,11 +1439,11 @@ class AttendanceAdminRecordsView(views.APIView):
                     'user_email': emp.email,
                     'user_phone': emp.phone or '',
                     'department': str(dept.id) if dept else None,
-                    'department_name': dept.name if dept else '',
+                    'department_name': resolved_dept_name or (dept.name if dept else ''),
                     'matched_branch': str(emp.branch_id) if emp.branch_id else None,
                     'matched_branch_name': emp.branch.name if emp.branch else '',
                     'date': str(target_date),
-                    'tracking_mode': dept.attendance_mode if dept else 'GEOFENCE',
+                    'tracking_mode': resolved_mode,
                     'check_in_time': None,
                     'check_out_time': None,
                     'working_hours': 0.0,

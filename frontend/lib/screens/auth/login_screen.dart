@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/brand_logo.dart';
 import '../../core/widgets/glass/app_background.dart';
@@ -18,20 +21,65 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  static const String _kRememberEnabled = 'remember_device_enabled';
+  static const String _kRememberEmail = 'remember_device_email';
+  static const String _kRememberSecret = 'remember_device_secret';
+
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _rememberDevice = false;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
+    _loadRememberedCredentials();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         context.read<RecordingProvider>().ensurePermissions();
       }
     });
+  }
+
+  Future<void> _loadRememberedCredentials() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final enabled = prefs.getBool(_kRememberEnabled) ?? false;
+      if (!enabled) return;
+      final savedEmail = prefs.getString(_kRememberEmail) ?? '';
+      final savedSecret = prefs.getString(_kRememberSecret) ?? '';
+      String decodedPassword = '';
+      if (savedSecret.isNotEmpty) {
+        try {
+          decodedPassword = utf8.decode(base64Decode(savedSecret));
+        } catch (_) {
+          decodedPassword = '';
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _rememberDevice = true;
+        if (savedEmail.isNotEmpty) _emailController.text = savedEmail;
+        if (decodedPassword.isNotEmpty) _passwordController.text = decodedPassword;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _persistRememberedCredentials(String email, String password) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (_rememberDevice) {
+        await prefs.setBool(_kRememberEnabled, true);
+        await prefs.setString(_kRememberEmail, email);
+        await prefs.setString(_kRememberSecret, base64Encode(utf8.encode(password)));
+      } else {
+        await prefs.remove(_kRememberEnabled);
+        await prefs.remove(_kRememberEmail);
+        await prefs.remove(_kRememberSecret);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -269,6 +317,12 @@ class _LoginScreenState extends State<LoginScreen> {
     );
     if (!mounted) return;
     if (success) {
+      await _persistRememberedCredentials(
+        _emailController.text.trim(),
+        _passwordController.text,
+      );
+      TextInput.finishAutofillContext();
+      if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pushNamedAndRemoveUntil(
         AppRoutes.root,
         (route) => false,
@@ -621,82 +675,132 @@ class _LoginScreenState extends State<LoginScreen> {
           Form(
             key: _formKey,
             autovalidateMode: AutovalidateMode.onUserInteraction,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Username or Email Field
-                _buildInputLabel('Username or Email'),
-                const SizedBox(height: 6),
-                _buildInput(
-                  controller: _emailController,
-                  hint: 'username or user@company.com',
-                  icon: Icons.person_outline_rounded,
-                  keyboardType: TextInputType.text,
-                  textInputAction: TextInputAction.next,
-                  onFieldSubmitted: (_) => FocusScope.of(context).nextFocus(),
-                  validator: (val) {
-                    if (val == null || val.trim().isEmpty) {
-                      return 'Please enter your username or email address';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 18),
+            child: AutofillGroup(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Username or Email Field
+                  _buildInputLabel('Username or Email'),
+                  const SizedBox(height: 6),
+                  _buildInput(
+                    controller: _emailController,
+                    hint: 'username or user@company.com',
+                    icon: Icons.person_outline_rounded,
+                    keyboardType: TextInputType.text,
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const [AutofillHints.username, AutofillHints.email],
+                    onFieldSubmitted: (_) => FocusScope.of(context).nextFocus(),
+                    validator: (val) {
+                      if (val == null || val.trim().isEmpty) {
+                        return 'Please enter your username or email address';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 18),
 
-                // Password Field
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _buildInputLabel('Password'),
-                    InkWell(
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Please contact your tenant administrator for credential recovery.'),
-                            behavior: SnackBarBehavior.floating,
+                  // Password Field
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      _buildInputLabel('Password'),
+                      InkWell(
+                        onTap: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Please contact your tenant administrator for credential recovery.'),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        },
+                        child: Text(
+                          'Forgot password?',
+                          style: GoogleFonts.inter(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFFB45309),
                           ),
-                        );
-                      },
-                      child: Text(
-                        'Forgot password?',
-                        style: GoogleFonts.inter(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFFB45309),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                _buildInput(
-                  controller: _passwordController,
-                  hint: 'Enter your password',
-                  icon: Icons.lock_outline_rounded,
-                  obscure: _obscurePassword,
-                  textInputAction: TextInputAction.done,
-                  onFieldSubmitted: (_) {
-                    if (!auth.isLoading) _submit();
-                  },
-                  validator: (val) {
-                    if (val == null || val.isEmpty) {
-                      return 'Please enter your password';
-                    }
-                    return null;
-                  },
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                      size: 18,
-                      color: const Color(0xFF64748B),
-                    ),
-                    onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  _buildInput(
+                    controller: _passwordController,
+                    hint: 'Enter your password',
+                    icon: Icons.lock_outline_rounded,
+                    obscure: _obscurePassword,
+                    textInputAction: TextInputAction.done,
+                    autofillHints: const [AutofillHints.password],
+                    onFieldSubmitted: (_) {
+                      if (!auth.isLoading) _submit();
+                    },
+                    validator: (val) {
+                      if (val == null || val.isEmpty) {
+                        return 'Please enter your password';
+                      }
+                      return null;
+                    },
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                        size: 18,
+                        color: const Color(0xFF64748B),
+                      ),
+                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Remember this device checkbox
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () async {
+                      final next = !_rememberDevice;
+                      setState(() => _rememberDevice = next);
+                      if (!next) {
+                        await _persistRememberedCredentials('', '');
+                      }
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: Checkbox(
+                              value: _rememberDevice,
+                              activeColor: const Color(0xFF2563EB),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+                              side: const BorderSide(color: Color(0xFF94A3B8), width: 1.4),
+                              onChanged: (val) async {
+                                final next = val ?? false;
+                                setState(() => _rememberDevice = next);
+                                if (!next) {
+                                  await _persistRememberedCredentials('', '');
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Remember this device',
+                            style: GoogleFonts.inter(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF334155),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
 
           // Sign In Button in Imperial Emerald & Gold
           InkWell(
@@ -798,6 +902,7 @@ class _LoginScreenState extends State<LoginScreen> {
     Widget? suffixIcon,
     TextInputType? keyboardType,
     TextInputAction? textInputAction,
+    Iterable<String>? autofillHints,
     ValueChanged<String>? onFieldSubmitted,
     String? Function(String?)? validator,
   }) {
@@ -806,6 +911,7 @@ class _LoginScreenState extends State<LoginScreen> {
       obscureText: obscure,
       keyboardType: keyboardType,
       textInputAction: textInputAction,
+      autofillHints: autofillHints,
       onFieldSubmitted: onFieldSubmitted,
       validator: validator,
       style: GoogleFonts.inter(

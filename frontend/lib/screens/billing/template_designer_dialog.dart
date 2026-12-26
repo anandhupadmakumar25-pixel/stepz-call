@@ -466,7 +466,7 @@ class _TemplateDesignerDialogState extends State<TemplateDesignerDialog> {
                             CheckboxListTile(dense: true, contentPadding: EdgeInsets.zero, value: _layout.showIncoterms, title: Text('Incoterms / Delivery', style: GoogleFonts.inter(fontSize: 12)), onChanged: (v) => setState(() => _layout.showIncoterms = v ?? true)),
                             CheckboxListTile(dense: true, contentPadding: EdgeInsets.zero, value: _layout.showLocation, title: Text('Location', style: GoogleFonts.inter(fontSize: 12)), onChanged: (v) => setState(() => _layout.showLocation = v ?? true)),
                             CheckboxListTile(dense: true, contentPadding: EdgeInsets.zero, value: _layout.showContactPerson, title: Text('Contact Person', style: GoogleFonts.inter(fontSize: 12)), onChanged: (v) => setState(() => _layout.showContactPerson = v ?? true)),
-                            CheckboxListTile(dense: true, contentPadding: EdgeInsets.zero, value: _layout.showCrNumber, title: Text('CR / GSTIN No.', style: GoogleFonts.inter(fontSize: 12)), onChanged: (v) => setState(() => _layout.showCrNumber = v ?? true)),
+                            CheckboxListTile(dense: true, contentPadding: EdgeInsets.zero, value: _layout.showCrNumber, title: Text('CR / TRN / GSTIN', style: GoogleFonts.inter(fontSize: 12)), onChanged: (v) => setState(() => _layout.showCrNumber = v ?? true)),
                           ],
                         ],
                       ),

@@ -211,7 +211,7 @@ class _CompanyProfileTabState extends State<CompanyProfileTab> {
                     ),
                     _buildDetailItem(
                       Icons.receipt_long_rounded,
-                      'GSTIN / Tax ID',
+                      'CR / TRN / GSTIN',
                       comp.gstin.isNotEmpty ? comp.gstin : 'Not registered',
                       const Color(0xFFD97706),
                     ),
@@ -323,7 +323,7 @@ class _CompanyProfileTabState extends State<CompanyProfileTab> {
                                 if (comp.gstin.isNotEmpty) ...[
                                   const SizedBox(height: 2),
                                   Text(
-                                    'GSTIN: ${comp.gstin}',
+                                    'CR / TRN / GSTIN: ${comp.gstin}',
                                     style: GoogleFonts.robotoMono(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w700,

@@ -5,19 +5,22 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/attendance_model.dart';
 import '../../providers/attendance_provider.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/employee_provider.dart';
 import '../../providers/lead_provider.dart';
 
 class VisitedShopsTab extends StatefulWidget {
   const VisitedShopsTab({super.key});
 
   @override
-  State<VisitedShopsTab> createState() => _VisitedShopsTabState();
+  State<VisitedShopsTab> createState() => VisitedShopsTabState();
 }
 
-class _VisitedShopsTabState extends State<VisitedShopsTab> {
+class VisitedShopsTabState extends State<VisitedShopsTab> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   String _statusFilter = 'ALL'; // ALL, VISITED, LEAD, CUSTOMER
+  String _selectedEmployeeId = 'ALL';
   bool _isLoading = false;
 
   @override
@@ -34,10 +37,14 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
     super.dispose();
   }
 
+  Future<void> reload() => _loadShops();
+
   Future<void> _loadShops() async {
     if (!mounted) return;
     setState(() => _isLoading = true);
-    await context.read<AttendanceProvider>().fetchFieldShops();
+    await context.read<AttendanceProvider>().fetchFieldShops(
+          employeeId: _selectedEmployeeId,
+        );
     if (mounted) setState(() => _isLoading = false);
   }
 
@@ -61,6 +68,7 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
   Future<void> _showAddOrEditDialog({FieldShopModel? existing}) async {
     final isEdit = existing != null;
     final nameCtrl = TextEditingController(text: existing?.shopName ?? '');
+    final contactCtrl = TextEditingController(text: existing?.contactPerson ?? '');
     final phoneCtrl = TextEditingController(text: existing?.clientPhone ?? '');
     final addrCtrl = TextEditingController(text: existing?.address ?? '');
     final notesCtrl = TextEditingController(text: existing?.notes ?? '');
@@ -103,8 +111,8 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                       Expanded(
                         child: Text(
                           isEdit
-                              ? 'Edit Visited Shop / Company'
-                              : 'Add Visited Shop / Company',
+                              ? 'Edit Client Visit Location'
+                              : 'Add Client Visit Location',
                           style: GoogleFonts.inter(
                             fontSize: 15,
                             fontWeight: FontWeight.w800,
@@ -126,8 +134,20 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                     style: GoogleFonts.inter(
                         fontSize: 13, fontWeight: FontWeight.w600),
                     decoration: InputDecoration(
-                      labelText: 'Shop / Company Name *',
+                      labelText: 'Client / Site / Shop Name *',
                       prefixIcon: const Icon(Icons.storefront_outlined, size: 18),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: contactCtrl,
+                    style: GoogleFonts.inter(fontSize: 13),
+                    decoration: InputDecoration(
+                      labelText: 'Contact Person (Optional)',
+                      prefixIcon: const Icon(Icons.person_outline_rounded, size: 18),
                       isDense: true,
                       border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10)),
@@ -212,7 +232,7 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                             : () async {
                                 if (nameCtrl.text.trim().isEmpty) {
                                   setDlgState(() => errMsg =
-                                      'Shop / company name is required.');
+                                      'Client / location name is required.');
                                   return;
                                 }
                                 setDlgState(() {
@@ -224,12 +244,14 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                                     ? await attP.updateFieldShop(
                                         shopId: existing.id,
                                         shopName: nameCtrl.text,
+                                        contactPerson: contactCtrl.text,
                                         clientPhone: phoneCtrl.text,
                                         address: addrCtrl.text,
                                         notes: notesCtrl.text,
                                       )
                                     : await attP.createFieldShop(
                                         shopName: nameCtrl.text,
+                                        contactPerson: contactCtrl.text,
                                         clientPhone: phoneCtrl.text,
                                         address: addrCtrl.text,
                                         notes: notesCtrl.text,
@@ -248,7 +270,7 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                         child: Text(
                           saving
                               ? 'Saving...'
-                              : (isEdit ? 'Save Changes' : 'Add Shop'),
+                              : (isEdit ? 'Save Changes' : 'Add Client'),
                           style: GoogleFonts.inter(
                               fontSize: 12.5, fontWeight: FontWeight.w700),
                         ),
@@ -264,6 +286,7 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
     );
 
     nameCtrl.dispose();
+    contactCtrl.dispose();
     phoneCtrl.dispose();
     addrCtrl.dispose();
     notesCtrl.dispose();
@@ -291,13 +314,13 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
             const Icon(Icons.delete_outline_rounded,
                 color: Color(0xFFDC2626), size: 22),
             const SizedBox(width: 8),
-            Text('Delete Shop?',
+            Text('Delete Client Record?',
                 style: GoogleFonts.inter(
                     fontSize: 15.5, fontWeight: FontWeight.w800)),
           ],
         ),
         content: Text(
-          'Remove "${shop.shopName}" from the Visited Shops directory? Existing attendance punch history and converted Leads/Customers will not be deleted.',
+          'Remove "${shop.shopName}" from Client Visits? Existing attendance punch history and converted Leads/Customers will not be deleted.',
           style: GoogleFonts.inter(
               fontSize: 12.5, color: const Color(0xFF475569), height: 1.45),
         ),
@@ -339,6 +362,7 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
   Future<void> _showConvertDialog(FieldShopModel shop, String target) async {
     final isCustomer = target == 'customer';
     final nameCtrl = TextEditingController(text: shop.shopName);
+    final contactCtrl = TextEditingController(text: shop.contactPerson);
     final phoneCtrl = TextEditingController(text: shop.clientPhone);
     final emailCtrl = TextEditingController();
     final addrCtrl = TextEditingController(text: shop.address);
@@ -392,8 +416,8 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                           children: [
                             Text(
                               isCustomer
-                                  ? 'Convert Shop to Customer'
-                                  : 'Convert Shop to Lead',
+                                  ? 'Convert Client to Customer'
+                                  : 'Convert Client to Lead',
                               style: GoogleFonts.inter(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w800,
@@ -429,6 +453,18 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                     decoration: InputDecoration(
                       labelText: 'Shop / Client Name *',
                       prefixIcon: const Icon(Icons.storefront_outlined, size: 18),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: contactCtrl,
+                    style: GoogleFonts.inter(fontSize: 13),
+                    decoration: InputDecoration(
+                      labelText: 'Contact Person (Optional)',
+                      prefixIcon: const Icon(Icons.person_outline_rounded, size: 18),
                       isDense: true,
                       border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10)),
@@ -585,6 +621,7 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                                   shopId: shop.id,
                                   target: target,
                                   shopName: nameCtrl.text,
+                                  contactPerson: contactCtrl.text,
                                   clientPhone: phoneCtrl.text,
                                   address: addrCtrl.text,
                                   email: emailCtrl.text,
@@ -614,6 +651,7 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
     );
 
     nameCtrl.dispose();
+    contactCtrl.dispose();
     phoneCtrl.dispose();
     emailCtrl.dispose();
     addrCtrl.dispose();
@@ -634,6 +672,12 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
   @override
   Widget build(BuildContext context) {
     final attP = context.watch<AttendanceProvider>();
+    final authUser = context.watch<AuthProvider>().currentUser;
+    final employees = context.watch<EmployeeProvider>().employees;
+    final canFilterByEmployee = authUser?.isSuperAdmin == true ||
+        authUser?.isCompanyAdmin == true ||
+        authUser?.isManager == true ||
+        (authUser?.hasPermission('attendance.view_team_board') == true);
     final allShops = attP.fieldShops;
 
     final totalCount = allShops.length;
@@ -647,6 +691,7 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
       if (_statusFilter != 'ALL' && s.crmStatus != _statusFilter) return false;
       if (q.isEmpty) return true;
       return s.shopName.toLowerCase().contains(q) ||
+          s.contactPerson.toLowerCase().contains(q) ||
           s.clientPhone.toLowerCase().contains(q) ||
           s.address.toLowerCase().contains(q) ||
           s.notes.toLowerCase().contains(q) ||
@@ -669,8 +714,8 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: _buildStatItem('Total Shops', '$totalCount',
-                            Icons.storefront_rounded, const Color(0xFF2563EB)),
+                        child: _buildStatItem('Total Clients', '$totalCount',
+                            Icons.location_city_rounded, const Color(0xFF2563EB)),
                       ),
                       const VerticalDivider(
                           width: 1, thickness: 1, color: Color(0xFFE2E8F0)),
@@ -706,9 +751,9 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                         children: [
                           Expanded(
                             child: _buildStatItem(
-                                'Total Shops',
+                                'Total Clients',
                                 '$totalCount',
-                                Icons.storefront_rounded,
+                                Icons.location_city_rounded,
                                 const Color(0xFF2563EB)),
                           ),
                           const VerticalDivider(
@@ -766,18 +811,86 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
             ),
             child: Column(
               children: [
-                // Toolbar: Search (left) + Status Filters & Add Shop (right)
+                // Toolbar: Search + Employee Filter (left) + Status Filters & Add Client (right)
                 Padding(
                   padding: const EdgeInsets.symmetric(
                       horizontal: 14, vertical: 10),
-                  child: isWide
-                      ? Row(
+                  child: Builder(
+                    builder: (_) {
+                      final empIds = employees
+                          .map((e) => e is Map ? (e['id']?.toString() ?? '') : '')
+                          .where((id) => id.isNotEmpty)
+                          .toSet();
+                      final safeEmpVal = (_selectedEmployeeId == 'ALL' || empIds.contains(_selectedEmployeeId))
+                          ? _selectedEmployeeId
+                          : 'ALL';
+
+                      final employeeDropdown = (canFilterByEmployee && employees.isNotEmpty)
+                          ? Container(
+                              width: isWide ? 185 : double.infinity,
+                              height: 36,
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: safeEmpVal != 'ALL'
+                                      ? const Color(0xFF2563EB)
+                                      : const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              child: DropdownButtonHideUnderline(
+                                child: DropdownButton<String>(
+                                  value: safeEmpVal,
+                                  isExpanded: true,
+                                  dropdownColor: Colors.white,
+                                  borderRadius: BorderRadius.circular(10),
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF0F172A),
+                                  ),
+                                  icon: const Icon(Icons.arrow_drop_down,
+                                      size: 18, color: Color(0xFF64748B)),
+                                  items: [
+                                    const DropdownMenuItem(
+                                      value: 'ALL',
+                                      child: Text('All Field Staff',
+                                          overflow: TextOverflow.ellipsis),
+                                    ),
+                                    ...employees.whereType<Map>().map((e) {
+                                      final id = e['id']?.toString() ?? '';
+                                      final nm = '${e['first_name'] ?? ''} ${e['last_name'] ?? ''}'.trim();
+                                      return DropdownMenuItem(
+                                        value: id,
+                                        child: Text(
+                                          nm.isNotEmpty ? nm : (e['email']?.toString() ?? 'Staff'),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      );
+                                    }),
+                                  ],
+                                  onChanged: (v) {
+                                    setState(() => _selectedEmployeeId = v ?? 'ALL');
+                                    _loadShops();
+                                  },
+                                ),
+                              ),
+                            )
+                          : null;
+
+                      if (isWide) {
+                        return Row(
                           children: [
                             SizedBox(
-                              width: 300,
+                              width: 260,
                               height: 36,
                               child: _buildSearchInput(),
                             ),
+                            if (employeeDropdown != null) ...[
+                              const SizedBox(width: 8),
+                              employeeDropdown,
+                            ],
                             const Spacer(),
                             _buildFilterPill('All', 'ALL'),
                             const SizedBox(width: 6),
@@ -801,64 +914,72 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                                 ),
                                 onPressed: () => _showAddOrEditDialog(),
                                 icon: const Icon(Icons.add_rounded, size: 17),
-                                label: Text('Add Shop',
+                                label: Text('Add Visit',
                                     style: GoogleFonts.inter(
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w700)),
                               ),
                             ),
                           ],
-                        )
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            SizedBox(height: 36, child: _buildSearchInput()),
+                        );
+                      }
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(height: 36, child: _buildSearchInput()),
+                          if (employeeDropdown != null) ...[
                             const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: SingleChildScrollView(
-                                    scrollDirection: Axis.horizontal,
-                                    child: Row(
-                                      children: [
-                                        _buildFilterPill('All', 'ALL'),
-                                        const SizedBox(width: 6),
-                                        _buildFilterPill('Visited', 'VISITED'),
-                                        const SizedBox(width: 6),
-                                        _buildFilterPill('Lead', 'LEAD'),
-                                        const SizedBox(width: 6),
-                                        _buildFilterPill('Customer', 'CUSTOMER'),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                SizedBox(
-                                  height: 34,
-                                  child: ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFF2563EB),
-                                      foregroundColor: Colors.white,
-                                      elevation: 0,
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10),
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(8)),
-                                    ),
-                                    onPressed: () => _showAddOrEditDialog(),
-                                    icon:
-                                        const Icon(Icons.add_rounded, size: 16),
-                                    label: Text('Add',
-                                        style: GoogleFonts.inter(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700)),
-                                  ),
-                                ),
-                              ],
-                            ),
+                            employeeDropdown,
                           ],
-                        ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    children: [
+                                      _buildFilterPill('All', 'ALL'),
+                                      const SizedBox(width: 6),
+                                      _buildFilterPill('Visited', 'VISITED'),
+                                      const SizedBox(width: 6),
+                                      _buildFilterPill('Lead', 'LEAD'),
+                                      const SizedBox(width: 6),
+                                      _buildFilterPill('Customer', 'CUSTOMER'),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              SizedBox(
+                                height: 34,
+                                child: ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF2563EB),
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(8)),
+                                  ),
+                                  onPressed: () => _showAddOrEditDialog(),
+                                  icon:
+                                      const Icon(Icons.add_rounded, size: 16),
+                                  label: Text('Add',
+                                      style: GoogleFonts.inter(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      );
+                    },
+                  ),
                 ),
                 const Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
 
@@ -872,8 +993,8 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                                 padding: const EdgeInsets.all(24),
                                 child: Text(
                                   allShops.isEmpty
-                                      ? 'No visited shops recorded yet. Shops auto-save when field staff check in/out.'
-                                      : 'No shops match your current filter.',
+                                      ? 'No client visits recorded yet. Locations auto-save when field staff check in/out.'
+                                      : 'No client visits match your current filter.',
                                   style: GoogleFonts.inter(
                                       fontSize: 13,
                                       color: const Color(0xFF64748B)),
@@ -955,7 +1076,7 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
       onChanged: (v) => setState(() => _searchQuery = v),
       style: GoogleFonts.inter(fontSize: 12.5),
       decoration: InputDecoration(
-        hintText: 'Search shop, phone, address...',
+        hintText: 'Search client, site, phone, address...',
         hintStyle:
             GoogleFonts.inter(fontSize: 12, color: const Color(0xFF94A3B8)),
         prefixIcon: const Icon(Icons.search_rounded,
@@ -1216,6 +1337,19 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
+                            if (shop.contactPerson.isNotEmpty) ...[
+                              const SizedBox(width: 10),
+                              Text(
+                                '• ${shop.contactPerson}',
+                                style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFF475569),
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
                             if (shop.clientPhone.isNotEmpty) ...[
                               const SizedBox(width: 10),
                               Text(
@@ -1299,7 +1433,24 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                     spacing: 8,
                     runSpacing: 2,
                     children: [
-                      if (shop.clientPhone.isNotEmpty)
+                      if (shop.contactPerson.isNotEmpty)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.badge_outlined,
+                              size: 14, color: Color(0xFF475569)),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Contact: ${shop.contactPerson}',
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF0F172A),
+                            ),
+                          ),
+                        ],
+                      ),
+                    if (shop.clientPhone.isNotEmpty)
                         Text(
                           shop.clientPhone,
                           style: GoogleFonts.inter(
@@ -1338,6 +1489,23 @@ class _VisitedShopsTabState extends State<VisitedShopsTab> {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    if (shop.contactPerson.isNotEmpty)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.badge_outlined,
+                              size: 14, color: Color(0xFF475569)),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Contact: ${shop.contactPerson}',
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF0F172A),
+                            ),
+                          ),
+                        ],
+                      ),
                     if (shop.clientPhone.isNotEmpty)
                       InkWell(
                         onTap: () => _callPhone(shop.clientPhone),

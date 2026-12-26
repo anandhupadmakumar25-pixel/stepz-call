@@ -19,7 +19,6 @@ import '../../core/widgets/stepz_punch_widget.dart';
 import '../../core/services/location_service.dart';
 import '../../models/attendance_model.dart';
 import 'employee_attendance_detail_screen.dart';
-import 'visited_shops_tab.dart';
 
 class AttendanceScreen extends StatefulWidget {
   final int initialTabIndex;
@@ -36,7 +35,10 @@ class _AttendanceScreenState extends State<AttendanceScreen>
 
   String _filterBranch = 'ALL';
   String _filterDepartment = 'ALL';
+  String _filterStaffType = 'ALL'; // ALL, FIELD_STAFF, REGULAR
   String _filterStatus = 'ALL';
+  final TextEditingController _teamSearchCtrl = TextEditingController();
+  String _teamSearchQuery = '';
   DateTime _selectedDate = DateTime.now();
   late final bool _hasTeamBoardTab;
 
@@ -48,11 +50,10 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         authUser?.isCompanyAdmin == true ||
         authUser?.isManager == true ||
         (authUser?.hasPermission('attendance.view_team_board') == true);
-    final tabCount = _hasTeamBoardTab ? 3 : 2;
     _tabController = TabController(
-      length: tabCount,
+      length: 2,
       vsync: this,
-      initialIndex: widget.initialTabIndex.clamp(0, tabCount - 1),
+      initialIndex: widget.initialTabIndex.clamp(0, 1),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refreshAll();
@@ -78,6 +79,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   @override
   void dispose() {
     _tabController.dispose();
+    _teamSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -438,50 +440,52 @@ class _AttendanceScreenState extends State<AttendanceScreen>
               ),
               const SizedBox(height: 16),
 
-              // Tab Bar
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.glassBorder),
-                ),
-                padding: const EdgeInsets.all(5),
-                child: TabBar(
-                  controller: _tabController,
-                  indicator: BoxDecoration(
-                    gradient: AppColors.primaryGradient,
-                    borderRadius: BorderRadius.circular(10),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.neonViolet.withValues(alpha: 0.4),
-                        blurRadius: 10,
-                        offset: const Offset(0, 2),
-                      ),
+              if (canViewTeamBoard) ...[
+                // Tab Bar
+                Container(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.glassBorder),
+                  ),
+                  padding: const EdgeInsets.all(5),
+                  child: TabBar(
+                    controller: _tabController,
+                    indicator: BoxDecoration(
+                      gradient: AppColors.primaryGradient,
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.neonViolet.withValues(alpha: 0.4),
+                          blurRadius: 10,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    indicatorSize: TabBarIndicatorSize.tab,
+                    labelColor: Colors.white,
+                    unselectedLabelColor: AppColors.textSecondary,
+                    labelStyle: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700),
+                    tabs: const [
+                      Tab(text: 'MY PUNCH & FIELD VISITS'),
+                      Tab(text: 'LIVE TEAM ATTENDANCE'),
                     ],
                   ),
-                  indicatorSize: TabBarIndicatorSize.tab,
-                  labelColor: Colors.white,
-                  unselectedLabelColor: AppColors.textSecondary,
-                  labelStyle: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700),
-                  tabs: [
-                    const Tab(text: 'MY PUNCH & FIELD VISITS'),
-                    if (canViewTeamBoard) const Tab(text: 'LIVE TEAM ATTENDANCE'),
-                    const Tab(text: 'VISITED SHOPS'),
-                  ],
                 ),
-              ),
-              const SizedBox(height: 16),
+                const SizedBox(height: 16),
+              ],
 
               // Content Area
               Expanded(
-                child: TabBarView(
-                  controller: _tabController,
-                  children: [
-                    _buildMyPunchView(authUser, isMobile),
-                    if (canViewTeamBoard) _buildTeamBoardView(isMobile),
-                    const VisitedShopsTab(),
-                  ],
-                ),
+                child: canViewTeamBoard
+                    ? TabBarView(
+                        controller: _tabController,
+                        children: [
+                          _buildMyPunchView(authUser, isMobile),
+                          _buildTeamBoardView(isMobile),
+                        ],
+                      )
+                    : _buildMyPunchView(authUser, isMobile),
               ),
             ],
           ),
@@ -752,7 +756,52 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     final leadP = context.watch<LeadProvider>();
     final deptP = context.watch<DepartmentProvider>();
     final summary = attP.adminSummary;
-    final records = attP.adminRecords;
+    final allRecords = attP.adminRecords;
+    final teamQ = _teamSearchQuery.trim().toLowerCase();
+    final records = allRecords.where((r) {
+      if (_filterStaffType == 'FIELD_STAFF' && !r.isFieldStaffMode) return false;
+      if (_filterStaffType == 'REGULAR' && r.isFieldStaffMode) return false;
+      if (teamQ.isNotEmpty) {
+        final match = r.userName.toLowerCase().contains(teamQ) ||
+            r.userEmail.toLowerCase().contains(teamQ) ||
+            r.userPhone.toLowerCase().contains(teamQ) ||
+            r.matchedBranchName.toLowerCase().contains(teamQ) ||
+            r.departmentName.toLowerCase().contains(teamQ);
+        if (!match) return false;
+      }
+      return true;
+    }).toList();
+
+    // Group multi-punch sessions by employee so KPIs & grid are always 100% consistent
+    final Map<String, List<AttendanceModel>> byEmployee = {};
+    for (final r in records) {
+      final key = r.userId.isNotEmpty ? r.userId : r.userName;
+      byEmployee.putIfAbsent(key, () => []).add(r);
+    }
+    final grouped = byEmployee.values.map((list) {
+      final sorted = List<AttendanceModel>.from(list);
+      sorted.sort((a, b) {
+        final ta = a.checkInTime ?? DateTime(2000);
+        final tb = b.checkInTime ?? DateTime(2000);
+        return ta.compareTo(tb);
+      });
+      return sorted;
+    }).toList();
+
+    final hasLocalFilter = _filterStaffType != 'ALL' || teamQ.isNotEmpty;
+    final kpiTotal = !hasLocalFilter ? (summary['total_employees'] ?? grouped.length) : grouped.length;
+    final kpiPresent = !hasLocalFilter
+        ? (summary['present_count'] ?? 0)
+        : grouped.where((s) => s.any((r) => r.status == 'PRESENT' || r.status == 'LATE')).length;
+    final kpiLate = !hasLocalFilter
+        ? (summary['late_count'] ?? 0)
+        : grouped.where((s) => s.any((r) => r.status == 'LATE')).length;
+    final kpiOutOfFence = !hasLocalFilter
+        ? (summary['out_of_fence_count'] ?? 0)
+        : grouped.where((s) => s.any((r) => r.status == 'OUT_OF_FENCE')).length;
+    final kpiAbsent = !hasLocalFilter
+        ? (summary['absent_count'] ?? 0)
+        : grouped.where((s) => s.every((r) => r.status == 'ABSENT')).length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -763,43 +812,73 @@ class _AttendanceScreenState extends State<AttendanceScreen>
             spacing: 8,
             runSpacing: 8,
             children: [
-              _buildKPITile('Total Staff', '${summary['total_employees'] ?? 0}', AppColors.neonViolet),
-              _buildKPITile('Present', '${summary['present_count'] ?? 0}', const Color(0xFF10B981)),
-              _buildKPITile('Late', '${summary['late_count'] ?? 0}', const Color(0xFFF59E0B)),
-              _buildKPITile('Out of Fence', '${summary['out_of_fence_count'] ?? 0}', const Color(0xFFEF4444)),
+              _buildKPITile('Total Staff', '$kpiTotal', AppColors.neonViolet),
+              _buildKPITile('Present', '$kpiPresent', const Color(0xFF10B981)),
+              _buildKPITile('Late', '$kpiLate', const Color(0xFFF59E0B)),
+              _buildKPITile('Out of Fence', '$kpiOutOfFence', const Color(0xFFEF4444)),
             ],
           )
         else
           Row(
             children: [
-              Expanded(child: _buildKPITile('Total Staff', '${summary['total_employees'] ?? 0}', AppColors.neonViolet)),
+              Expanded(child: _buildKPITile('Total Staff', '$kpiTotal', AppColors.neonViolet)),
               const SizedBox(width: 10),
-              Expanded(child: _buildKPITile('Present', '${summary['present_count'] ?? 0}', const Color(0xFF10B981))),
+              Expanded(child: _buildKPITile('Present', '$kpiPresent', const Color(0xFF10B981))),
               const SizedBox(width: 10),
-              Expanded(child: _buildKPITile('Late', '${summary['late_count'] ?? 0}', const Color(0xFFF59E0B))),
+              Expanded(child: _buildKPITile('Late', '$kpiLate', const Color(0xFFF59E0B))),
               const SizedBox(width: 10),
-              Expanded(child: _buildKPITile('Out of Fence', '${summary['out_of_fence_count'] ?? 0}', const Color(0xFFEF4444))),
+              Expanded(child: _buildKPITile('Out of Fence', '$kpiOutOfFence', const Color(0xFFEF4444))),
               const SizedBox(width: 10),
-              Expanded(child: _buildKPITile('Absent', '${summary['absent_count'] ?? 0}', const Color(0xFF94A3B8))),
+              Expanded(child: _buildKPITile('Absent', '$kpiAbsent', const Color(0xFF94A3B8))),
             ],
           ),
         const SizedBox(height: 14),
 
-        // Filter Bar
+        // Filter Bar (Unified full-width alignment)
         GlassCard(
           blur: 16,
           opacity: 0.12,
           borderRadius: BorderRadius.circular(14),
           borderColor: AppColors.glassBorder,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              // Date picker button
-              TextButton.icon(
-                onPressed: () async {
+          child: Builder(
+            builder: (_) {
+              Widget styledDropdown({
+                required String value,
+                required List<DropdownMenuItem<String>> items,
+                required ValueChanged<String?> onChanged,
+                double width = 148,
+              }) {
+                final isFiltered = value != 'ALL';
+                return Container(
+                  width: isMobile ? double.infinity : width,
+                  height: 38,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(
+                      color: isFiltered ? const Color(0xFF2563EB) : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: value,
+                      isExpanded: true,
+                      dropdownColor: Colors.white,
+                      borderRadius: BorderRadius.circular(10),
+                      style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF0F172A)),
+                      icon: const Icon(Icons.arrow_drop_down_rounded, size: 18, color: Color(0xFF64748B)),
+                      items: items,
+                      onChanged: onChanged,
+                    ),
+                  ),
+                );
+              }
+
+              final dateBox = InkWell(
+                borderRadius: BorderRadius.circular(9),
+                onTap: () async {
                   final picked = await showDatePicker(
                     context: context,
                     initialDate: _selectedDate,
@@ -811,58 +890,157 @@ class _AttendanceScreenState extends State<AttendanceScreen>
                     _refreshAll();
                   }
                 },
-                icon: const Icon(Icons.calendar_today_rounded, size: 14, color: AppColors.neonCyan),
-                label: Text(DateFormat('yyyy-MM-dd').format(_selectedDate), style: GoogleFonts.robotoMono(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF0F172A))),
-              ),
+                child: Container(
+                  height: 38,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.calendar_today_rounded, size: 14, color: AppColors.neonCyan),
+                      const SizedBox(width: 8),
+                      Text(
+                        DateFormat('yyyy-MM-dd').format(_selectedDate),
+                        style: GoogleFonts.robotoMono(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF0F172A)),
+                      ),
+                    ],
+                  ),
+                ),
+              );
 
-              // Branch Filter
-              DropdownButton<String>(
+              final searchBox = SizedBox(
+                width: isMobile ? double.infinity : 230,
+                height: 38,
+                child: TextField(
+                  controller: _teamSearchCtrl,
+                  onChanged: (v) => setState(() => _teamSearchQuery = v),
+                  maxLines: 1,
+                  textAlignVertical: TextAlignVertical.center,
+                  style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF0F172A)),
+                  decoration: InputDecoration(
+                    hintText: 'Search employee...',
+                    hintStyle: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF94A3B8)),
+                    prefixIcon: const Icon(Icons.search_rounded, size: 16, color: Color(0xFF64748B)),
+                    prefixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 38),
+                    suffixIcon: _teamSearchQuery.isNotEmpty
+                        ? IconButton(
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(Icons.clear_rounded, size: 15, color: Color(0xFF64748B)),
+                            onPressed: () {
+                              _teamSearchCtrl.clear();
+                              setState(() => _teamSearchQuery = '');
+                            },
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: Colors.white,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(9),
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(9),
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(9),
+                      borderSide: const BorderSide(color: Color(0xFF2563EB), width: 1.4),
+                    ),
+                  ),
+                ),
+              );
+
+              final branchBox = styledDropdown(
                 value: _filterBranch,
-                underline: const SizedBox(),
-                style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF0F172A)),
+                width: 145,
                 items: [
-                  const DropdownMenuItem(value: 'ALL', child: Text('All Branches')),
-                  ...leadP.branches.map((b) => DropdownMenuItem(value: b.id, child: Text(b.name))),
+                  const DropdownMenuItem(value: 'ALL', child: Text('All Branches', overflow: TextOverflow.ellipsis)),
+                  ...leadP.branches.map((b) => DropdownMenuItem(value: b.id, child: Text(b.name, overflow: TextOverflow.ellipsis))),
                 ],
                 onChanged: (v) {
                   setState(() => _filterBranch = v ?? 'ALL');
                   _refreshAll();
                 },
-              ),
+              );
 
-              // Department Filter
-              DropdownButton<String>(
+              final deptBox = styledDropdown(
                 value: _filterDepartment,
-                underline: const SizedBox(),
-                style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF0F172A)),
+                width: 155,
                 items: [
-                  const DropdownMenuItem(value: 'ALL', child: Text('All Departments')),
-                  ...deptP.departments.map((d) => DropdownMenuItem(value: d.id, child: Text(d.name))),
+                  const DropdownMenuItem(value: 'ALL', child: Text('All Departments', overflow: TextOverflow.ellipsis)),
+                  ...deptP.departments.map((d) => DropdownMenuItem(value: d.id, child: Text(d.name, overflow: TextOverflow.ellipsis))),
                 ],
                 onChanged: (v) {
                   setState(() => _filterDepartment = v ?? 'ALL');
                   _refreshAll();
                 },
-              ),
+              );
 
-              // Status Filter
-              DropdownButton<String>(
-                value: _filterStatus,
-                underline: const SizedBox(),
-                style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF0F172A)),
+              final typeBox = styledDropdown(
+                value: _filterStaffType,
+                width: 145,
                 items: const [
-                  DropdownMenuItem(value: 'ALL', child: Text('All Statuses')),
-                  DropdownMenuItem(value: 'PRESENT', child: Text('Present')),
-                  DropdownMenuItem(value: 'LATE', child: Text('Late')),
-                  DropdownMenuItem(value: 'OUT_OF_FENCE', child: Text('Out of Fence')),
-                  DropdownMenuItem(value: 'ABSENT', child: Text('Absent')),
+                  DropdownMenuItem(value: 'ALL', child: Text('All Staff Types', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'FIELD_STAFF', child: Text('Field Staff', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'REGULAR', child: Text('Regular Staff', overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (v) => setState(() => _filterStaffType = v ?? 'ALL'),
+              );
+
+              final statusBox = styledDropdown(
+                value: _filterStatus,
+                width: 135,
+                items: const [
+                  DropdownMenuItem(value: 'ALL', child: Text('All Statuses', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'PRESENT', child: Text('Present', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'LATE', child: Text('Late', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'OUT_OF_FENCE', child: Text('Out of Fence', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'ABSENT', child: Text('Absent', overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) {
                   setState(() => _filterStatus = v ?? 'ALL');
                   _refreshAll();
                 },
-              ),
-            ],
+              );
+
+              final isWideFilter = MediaQuery.of(context).size.width >= 1150;
+              if (isWideFilter) {
+                return Row(
+                  children: [
+                    searchBox,
+                    const SizedBox(width: 8),
+                    dateBox,
+                    const Spacer(),
+                    branchBox,
+                    const SizedBox(width: 8),
+                    deptBox,
+                    const SizedBox(width: 8),
+                    typeBox,
+                    const SizedBox(width: 8),
+                    statusBox,
+                  ],
+                );
+              }
+
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  searchBox,
+                  dateBox,
+                  branchBox,
+                  deptBox,
+                  typeBox,
+                  statusBox,
+                ],
+              );
+            },
           ),
         ),
         const SizedBox(height: 14),
@@ -883,22 +1061,6 @@ class _AttendanceScreenState extends State<AttendanceScreen>
                     )
                   : LayoutBuilder(
                       builder: (ctx, constraints) {
-                        // Group multi-punch sessions by employee so each employee appears once in the grid.
-                        final Map<String, List<AttendanceModel>> byEmployee = {};
-                        for (final r in records) {
-                          final key = r.userId.isNotEmpty ? r.userId : r.userName;
-                          byEmployee.putIfAbsent(key, () => []).add(r);
-                        }
-                        final grouped = byEmployee.values.map((list) {
-                          final sorted = List<AttendanceModel>.from(list);
-                          sorted.sort((a, b) {
-                            final ta = a.checkInTime ?? DateTime(2000);
-                            final tb = b.checkInTime ?? DateTime(2000);
-                            return ta.compareTo(tb);
-                          });
-                          return sorted;
-                        }).toList();
-
                         final int cols = constraints.maxWidth >= 1050
                             ? 3
                             : (constraints.maxWidth >= 650 ? 2 : 1);
@@ -990,7 +1152,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
                                                 overflow: TextOverflow.ellipsis,
                                               ),
                                               Text(
-                                                '${first.departmentName.isNotEmpty ? first.departmentName : 'General'} • ${first.matchedBranchName.isNotEmpty ? first.matchedBranchName : 'HQ'}',
+                                                '${first.departmentName.isNotEmpty ? first.departmentName : 'General'} • ${first.matchedBranchName.isNotEmpty ? first.matchedBranchName : 'HQ'} • ${isFieldStaff ? 'Field Staff' : 'Regular'}',
                                                 style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,

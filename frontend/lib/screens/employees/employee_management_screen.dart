@@ -28,8 +28,39 @@ class EmployeeManagementScreen extends StatefulWidget {
 
 class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
   String _selectedBranch = 'ALL';
+  String _selectedStatusTab = 'ACTIVE'; // Default: Active Staff
+  String _selectedStaffType = 'ALL'; // ALL, FIELD_STAFF, REGULAR
+  String _selectedDepartment = 'ALL';
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+
+  bool _isFieldEmployee(Map<String, dynamic> emp) {
+    final deptMode = (emp['department_attendance_mode'] ?? '').toString().toUpperCase();
+    if (deptMode == 'FIELD_STAFF') return true;
+    final profile = emp['employee_profile'] as Map<String, dynamic>?;
+    if (profile != null && profile['geofence_required'] == false) return true;
+    final perms = (emp['resolved_permissions'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [];
+    if (perms.contains('attendance.field_visit')) return true;
+    return false;
+  }
+
+  bool _matchesAttributeFilters(Map<String, dynamic> emp) {
+    if (_selectedBranch != 'ALL') {
+      final empBranch = emp['branch']?.toString() ?? '';
+      if (empBranch != _selectedBranch) return false;
+    }
+    if (_selectedStaffType == 'FIELD_STAFF' && !_isFieldEmployee(emp)) {
+      return false;
+    }
+    if (_selectedStaffType == 'REGULAR' && _isFieldEmployee(emp)) {
+      return false;
+    }
+    if (_selectedDepartment != 'ALL') {
+      final empDept = emp['department_id']?.toString() ?? '';
+      if (empDept != _selectedDepartment) return false;
+    }
+    return true;
+  }
 
   @override
   void initState() {
@@ -118,6 +149,141 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
     );
   }
 
+  Future<void> _confirmAndToggleStatus(Map<String, dynamic> emp) async {
+    final empId = emp['id']?.toString() ?? '';
+    final empName = '${emp['first_name'] ?? ''} ${emp['last_name'] ?? ''}'.trim();
+    final currentlyActive = (emp['is_active'] ?? true) == true;
+    final nextActive = !currentlyActive;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Row(
+          children: [
+            Icon(
+              nextActive ? Icons.check_circle_outline_rounded : Icons.pause_circle_outline_rounded,
+              color: nextActive ? const Color(0xFF059669) : const Color(0xFFDC2626),
+              size: 22,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                nextActive ? 'Reactivate Staff Account?' : 'Deactivate Staff Account?',
+                style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          nextActive
+              ? 'Reactivate ${empName.isNotEmpty ? empName : "this employee"}? They will be able to log in again and move back to Active Staff.'
+              : 'Deactivate ${empName.isNotEmpty ? empName : "this employee"}? They will no longer be able to log in and will move to the Inactive Staff tab.',
+          style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF475569), height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: nextActive ? const Color(0xFF059669) : const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              nextActive ? 'Reactivate' : 'Deactivate',
+              style: GoogleFonts.inter(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final ok = await context.read<EmployeeProvider>().toggleEmployeeStatus(empId, nextActive);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? (nextActive ? '$empName reactivated (moved to Active Staff).' : '$empName deactivated (moved to Inactive Staff).')
+              : 'Failed to update staff status.',
+        ),
+        backgroundColor: ok ? const Color(0xFF059669) : AppColors.danger,
+      ),
+    );
+  }
+
+  Widget _buildStatusTabChip({
+    required String value,
+    required String label,
+    required int count,
+    required Color activeColor,
+    required IconData icon,
+  }) {
+    final isSelected = _selectedStatusTab == value;
+    return InkWell(
+      onTap: () => setState(() => _selectedStatusTab = value),
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? activeColor : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isSelected ? activeColor : const Color(0xFFE2E8F0),
+          ),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: activeColor.withValues(alpha: 0.22),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: isSelected ? Colors.white : activeColor),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: isSelected ? Colors.white : const Color(0xFF334155),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: isSelected ? Colors.white.withValues(alpha: 0.22) : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                '$count',
+                style: GoogleFonts.robotoMono(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: isSelected ? Colors.white : const Color(0xFF475569),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showEmployeeActivityDialog(Map<String, dynamic> emp) {
     Navigator.push(
       context,
@@ -130,6 +296,7 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
   Widget build(BuildContext context) {
     final empProvider = context.watch<EmployeeProvider>();
     final leadProvider = context.watch<LeadProvider>();
+    final deptProvider = context.watch<DepartmentProvider>();
     final isMobile = ResponsiveLayout.isMobile(context);
 
     final authUser = context.watch<AuthProvider>().currentUser;
@@ -227,28 +394,64 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
               ),
               const SizedBox(height: 18),
 
-              // Toolbar
+              // Unified Toolbar: Active/Inactive/All Staff (Left) + Search, Type, Dept & Branch (Right)
               GlassCard(
                 blur: 16,
                 opacity: 0.12,
                 borderRadius: BorderRadius.circular(16),
                 borderColor: AppColors.glassBorder,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 10,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    SizedBox(
-                      width: isMobile ? double.infinity : 260,
+                child: Builder(
+                  builder: (_) {
+                    final scopedEmployees = empProvider.employees
+                        .where((e) => e is Map<String, dynamic> && _matchesAttributeFilters(e))
+                        .toList();
+                    final activeCount = scopedEmployees.where((e) => (e['is_active'] ?? true) == true).length;
+                    final inactiveCount = scopedEmployees.where((e) => (e['is_active'] ?? true) == false).length;
+                    final isWideToolbar = MediaQuery.of(context).size.width >= 1220;
+
+                    final statusTabs = SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildStatusTabChip(
+                            value: 'ACTIVE',
+                            label: 'Active Staff',
+                            count: activeCount,
+                            activeColor: const Color(0xFF059669),
+                            icon: Icons.check_circle_rounded,
+                          ),
+                          const SizedBox(width: 8),
+                          _buildStatusTabChip(
+                            value: 'INACTIVE',
+                            label: 'Inactive Staff',
+                            count: inactiveCount,
+                            activeColor: const Color(0xFFDC2626),
+                            icon: Icons.pause_circle_outline_rounded,
+                          ),
+                          const SizedBox(width: 8),
+                          _buildStatusTabChip(
+                            value: 'ALL',
+                            label: 'All Staff',
+                            count: scopedEmployees.length,
+                            activeColor: const Color(0xFF0F172A),
+                            icon: Icons.groups_rounded,
+                          ),
+                        ],
+                      ),
+                    );
+
+                    final searchField = SizedBox(
+                      width: isMobile ? double.infinity : 210,
                       height: 40,
                       child: TextField(
                         controller: _searchController,
                         style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF0F172A)),
                         decoration: InputDecoration(
-                          hintText: 'Search staff by name or email...',
-                          hintStyle: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF94A3B8)),
-                          prefixIcon: const Icon(Icons.search_rounded, size: 18, color: Color(0xFF64748B)),
+                          hintText: 'Search name or email...',
+                          hintStyle: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF94A3B8)),
+                          prefixIcon: const Icon(Icons.search_rounded, size: 17, color: Color(0xFF64748B)),
                           filled: true,
                           fillColor: Colors.white,
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
@@ -262,72 +465,202 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
                           _loadData();
                         },
                       ),
-                    ),
-                    if (canManageBranches)
-                      Container(
-                        width: isMobile ? double.infinity : 200,
-                        height: 40,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                            value: _selectedBranch,
-                            isExpanded: true,
-                            dropdownColor: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF0F172A)),
-                            icon: const Icon(Icons.arrow_drop_down, color: Color(0xFF64748B)),
-                            items: [
-                              const DropdownMenuItem(value: 'ALL', child: Text('All Branches', overflow: TextOverflow.ellipsis)),
-                              ...leadProvider.branches.map((b) => DropdownMenuItem(value: b.id, child: Text(b.name, overflow: TextOverflow.ellipsis))),
-                            ],
-                            onChanged: (v) {
-                              setState(() => _selectedBranch = v ?? 'ALL');
-                              _loadData();
-                            },
-                          ),
+                    );
+
+                    final staffTypeDropdown = Container(
+                      width: isMobile ? double.infinity : 155,
+                      height: 40,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: _selectedStaffType != 'ALL' ? const Color(0xFF2563EB) : const Color(0xFFE2E8F0),
                         ),
                       ),
-                  ],
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: _selectedStaffType,
+                          isExpanded: true,
+                          dropdownColor: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF0F172A)),
+                          icon: const Icon(Icons.arrow_drop_down, color: Color(0xFF64748B)),
+                          items: const [
+                            DropdownMenuItem(value: 'ALL', child: Text('All Staff Types', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: 'FIELD_STAFF', child: Text('Field Staff', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: 'REGULAR', child: Text('Regular Staff', overflow: TextOverflow.ellipsis)),
+                          ],
+                          onChanged: (v) {
+                            setState(() => _selectedStaffType = v ?? 'ALL');
+                          },
+                        ),
+                      ),
+                    );
+
+                    final deptIds = deptProvider.departments.map((d) => d.id).toSet();
+                    final safeDeptValue = (_selectedDepartment == 'ALL' || deptIds.contains(_selectedDepartment))
+                        ? _selectedDepartment
+                        : 'ALL';
+                    final deptDropdown = deptProvider.departments.isNotEmpty
+                        ? Container(
+                            width: isMobile ? double.infinity : 165,
+                            height: 40,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: safeDeptValue != 'ALL' ? const Color(0xFF2563EB) : const Color(0xFFE2E8F0),
+                              ),
+                            ),
+                            child: DropdownButtonHideUnderline(
+                              child: DropdownButton<String>(
+                                value: safeDeptValue,
+                                isExpanded: true,
+                                dropdownColor: Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF0F172A)),
+                                icon: const Icon(Icons.arrow_drop_down, color: Color(0xFF64748B)),
+                                items: [
+                                  const DropdownMenuItem(value: 'ALL', child: Text('All Departments', overflow: TextOverflow.ellipsis)),
+                                  ...deptProvider.departments.map((d) => DropdownMenuItem(value: d.id, child: Text(d.name, overflow: TextOverflow.ellipsis))),
+                                ],
+                                onChanged: (v) {
+                                  setState(() => _selectedDepartment = v ?? 'ALL');
+                                },
+                              ),
+                            ),
+                          )
+                        : null;
+
+                    final branchDropdown = canManageBranches
+                        ? Container(
+                            width: isMobile ? double.infinity : 165,
+                            height: 40,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: _selectedBranch != 'ALL' ? const Color(0xFF2563EB) : const Color(0xFFE2E8F0),
+                              ),
+                            ),
+                            child: DropdownButtonHideUnderline(
+                              child: DropdownButton<String>(
+                                value: _selectedBranch,
+                                isExpanded: true,
+                                dropdownColor: Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF0F172A)),
+                                icon: const Icon(Icons.arrow_drop_down, color: Color(0xFF64748B)),
+                                items: [
+                                  const DropdownMenuItem(value: 'ALL', child: Text('All Branches', overflow: TextOverflow.ellipsis)),
+                                  ...leadProvider.branches.map((b) => DropdownMenuItem(value: b.id, child: Text(b.name, overflow: TextOverflow.ellipsis))),
+                                ],
+                                onChanged: (v) {
+                                  setState(() => _selectedBranch = v ?? 'ALL');
+                                  _loadData();
+                                },
+                              ),
+                            ),
+                          )
+                        : null;
+
+                    if (isWideToolbar) {
+                      return Row(
+                        children: [
+                          statusTabs,
+                          const Spacer(),
+                          searchField,
+                          const SizedBox(width: 8),
+                          staffTypeDropdown,
+                          if (deptDropdown != null) ...[
+                            const SizedBox(width: 8),
+                            deptDropdown,
+                          ],
+                          if (branchDropdown != null) ...[
+                            const SizedBox(width: 8),
+                            branchDropdown,
+                          ],
+                        ],
+                      );
+                    }
+
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        statusTabs,
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            searchField,
+                            staffTypeDropdown,
+                            if (deptDropdown != null) deptDropdown,
+                            if (branchDropdown != null) branchDropdown,
+                          ],
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
 
               // Employee List
               Expanded(
-                child: empProvider.isLoading
-                    ? const Center(child: CircularProgressIndicator())
-                    : empProvider.employees.isEmpty
-                        ? Center(
-                            child: GlassCard(
-                              blur: 16,
-                              opacity: 0.12,
-                              borderColor: AppColors.glassBorder,
-                              padding: const EdgeInsets.all(32),
-                              child: Text('No employees found matching filter.', style: GoogleFonts.inter(color: const Color(0xFF64748B))),
-                            ),
-                          )
-                        : ListView.separated(
-                            itemCount: empProvider.employees.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 10),
-                            itemBuilder: (ctx, i) {
-                              final emp = empProvider.employees[i];
-                              final name = '${emp['first_name'] ?? ''} ${emp['last_name'] ?? ''}'.trim();
-                              final email = emp['email'] ?? '';
-                              final branchName = emp['branch_name'] as String?;
-                              final profile = emp['employee_profile'] as Map<String, dynamic>? ?? {};
-                              final target = profile['daily_call_target'] ?? emp['daily_call_target'] ?? 50;
+                child: Builder(
+                  builder: (_) {
+                    if (empProvider.isLoading) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    final filteredEmployees = empProvider.employees.where((e) {
+                      if (e is! Map<String, dynamic>) return false;
+                      if (!_matchesAttributeFilters(e)) return false;
+                      final isActive = (e['is_active'] ?? true) == true;
+                      if (_selectedStatusTab == 'ACTIVE') return isActive;
+                      if (_selectedStatusTab == 'INACTIVE') return !isActive;
+                      return true;
+                    }).toList();
 
-                              return GlassCard(
-                                blur: 18,
-                                opacity: 0.12,
-                                borderRadius: BorderRadius.circular(16),
-                                borderColor: AppColors.glassBorder,
-                                padding: const EdgeInsets.all(16),
+                    if (filteredEmployees.isEmpty) {
+                      final emptyLabel = _selectedStatusTab == 'ACTIVE'
+                          ? 'No active staff found matching filter.'
+                          : _selectedStatusTab == 'INACTIVE'
+                              ? 'No inactive staff found.'
+                              : 'No employees found matching filter.';
+                      return Center(
+                        child: GlassCard(
+                          blur: 16,
+                          opacity: 0.12,
+                          borderColor: AppColors.glassBorder,
+                          padding: const EdgeInsets.all(32),
+                          child: Text(emptyLabel, style: GoogleFonts.inter(color: const Color(0xFF64748B))),
+                        ),
+                      );
+                    }
+
+                    return ListView.separated(
+                      itemCount: filteredEmployees.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (ctx, i) {
+                        final emp = filteredEmployees[i];
+                        final name = '${emp['first_name'] ?? ''} ${emp['last_name'] ?? ''}'.trim();
+                        final email = emp['email'] ?? '';
+                        final branchName = emp['branch_name'] as String?;
+                        final profile = emp['employee_profile'] as Map<String, dynamic>? ?? {};
+                        final target = profile['daily_call_target'] ?? emp['daily_call_target'] ?? 50;
+                        final isEmpActive = (emp['is_active'] ?? true) == true;
+
+                        return GlassCard(
+                          blur: 18,
+                          opacity: isEmpActive ? 0.12 : 0.06,
+                          borderRadius: BorderRadius.circular(16),
+                          borderColor: isEmpActive ? AppColors.glassBorder : const Color(0xFFFECACA),
+                          padding: const EdgeInsets.all(16),
                                 child: Wrap(
                                   spacing: 12,
                                   runSpacing: 10,
@@ -577,17 +910,32 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
                                             tooltip: 'Reset Password',
                                             onPressed: () => _confirmAndResetEmployeePassword(emp),
                                           ),
+                                        if (!(emp['is_active'] ?? true))
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFEF2F2),
+                                              borderRadius: BorderRadius.circular(8),
+                                              border: Border.all(color: const Color(0xFFFECACA)),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const Icon(Icons.pause_circle_filled_rounded, size: 12, color: Color(0xFFDC2626)),
+                                                const SizedBox(width: 4),
+                                                Text('INACTIVE', style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w800, color: const Color(0xFFDC2626))),
+                                              ],
+                                            ),
+                                          ),
                                         if (emp['id']?.toString() != context.read<AuthProvider>().currentUser?.id)
                                           IconButton(
                                             icon: Icon(
                                               (emp['is_active'] ?? true) ? Icons.check_circle_rounded : Icons.pause_circle_outline_rounded,
-                                              color: (emp['is_active'] ?? true) ? const Color(0xFF10B981) : Colors.grey,
+                                              color: (emp['is_active'] ?? true) ? const Color(0xFF10B981) : const Color(0xFFDC2626),
                                               size: 18,
                                             ),
-                                            tooltip: (emp['is_active'] ?? true) ? 'Active Account' : 'Inactive Account',
-                                            onPressed: () async {
-                                              await empProvider.toggleEmployeeStatus(emp['id'], !(emp['is_active'] ?? true));
-                                            },
+                                            tooltip: (emp['is_active'] ?? true) ? 'Active — Click to Deactivate' : 'Inactive — Click to Reactivate',
+                                            onPressed: () => _confirmAndToggleStatus(emp),
                                           ),
                                       ],
                                     ),
@@ -595,7 +943,9 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
                                 ),
                               );
                             },
-                          ),
+                          );
+                  },
+                ),
               ),
             ],
           ),

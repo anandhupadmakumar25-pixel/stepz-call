@@ -653,24 +653,39 @@ class HrAttendanceReportView(views.APIView):
                     'employee_id': uid,
                     'employee_name': rec.user.full_name if rec.user else 'Unknown',
                     'department': rec.department.name if rec.department else '-',
-                    'present_days': 0,
-                    'late_days': 0,
-                    'out_of_fence_days': 0,
+                    'present_dates': set(),
+                    'late_dates': set(),
+                    'out_of_fence_dates': set(),
+                    'total_punches': 0,
                     'total_hours': 0.0,
                 }
             entry = agg_map[uid]
-            if rec.status in ('PRESENT', 'LATE'):
-                entry['present_days'] += 1
+            entry['total_punches'] += 1
+            if rec.status in ('PRESENT', 'LATE', 'OUT_OF_FENCE'):
+                entry['present_dates'].add(rec.date)
             if rec.status == 'LATE':
-                entry['late_days'] += 1
+                entry['late_dates'].add(rec.date)
             if rec.status == 'OUT_OF_FENCE':
-                entry['out_of_fence_days'] += 1
+                entry['out_of_fence_dates'].add(rec.date)
             entry['total_hours'] = round(entry['total_hours'] + float(rec.working_hours or 0.0), 2)
 
-        rows = sorted(agg_map.values(), key=lambda x: x['employee_name'])
+        rows = []
+        for item in sorted(agg_map.values(), key=lambda x: x['employee_name']):
+            rows.append({
+                'employee_id': item['employee_id'],
+                'employee_name': item['employee_name'],
+                'department': item['department'],
+                'present_days': len(item['present_dates']),
+                'late_days': len(item['late_dates']),
+                'out_of_fence_days': len(item['out_of_fence_dates']),
+                'total_punches': item['total_punches'],
+                'total_hours': item['total_hours'],
+            })
+
         return Response({
             'summary': {
-                'total_records': qs.count(),
+                'total_present_days': sum(r['present_days'] for r in rows),
+                'total_punches': qs.count(),
                 'employees_tracked': len(rows),
                 'total_late': sum(r['late_days'] for r in rows),
                 'total_out_of_fence': sum(r['out_of_fence_days'] for r in rows),

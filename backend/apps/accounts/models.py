@@ -559,6 +559,7 @@ class FieldShop(TenantModel):
     enabling fast search & auto-fill on repeat visits.
     """
     shop_name = models.CharField(max_length=200, db_index=True)
+    contact_person = models.CharField(max_length=150, blank=True, default='')
     client_phone = models.CharField(max_length=32, blank=True, default='')
     address = models.CharField(max_length=500, blank=True, default='')
     latitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)

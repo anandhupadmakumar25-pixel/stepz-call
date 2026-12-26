@@ -524,7 +524,7 @@ class _EditCompanyDialogState extends State<EditCompanyDialog> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Company TRN / GSTIN (Tax ID)', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A))),
+                      Text('Company CR / TRN / GSTIN', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A))),
                       const SizedBox(height: 6),
                       TextFormField(
                         controller: _gstinController,

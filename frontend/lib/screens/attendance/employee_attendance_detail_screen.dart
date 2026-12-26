@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/glass/animated_status_badge.dart';
 import '../../models/attendance_model.dart';
+import '../../providers/attendance_provider.dart';
 
 class EmployeeAttendanceDetailScreen extends StatefulWidget {
   final List<AttendanceModel> sessions;
@@ -26,10 +28,142 @@ class _EmployeeAttendanceDetailScreenState
   bool _expandAll = false;
   int _expansionEpoch = 0;
 
+  late List<AttendanceModel> _sessions;
+  bool _isLoadingRecords = false;
+
+  // Date range mode: DAY, MONTH, CUSTOM, ALL
+  String _dateMode = 'DAY';
+  late DateTime _selectedDay;
+  late DateTime _selectedMonth; // year + month
+  DateTimeRange? _customRange;
+
+  // Attribute filters
+  String _selectedPlace = 'ALL';
+  String _selectedStatus = 'ALL';
+
+  // Keep employee metadata even when a filtered date range has 0 records
+  late final String _empId;
+  late final String _empName;
+  late final String _empDept;
+  late final String _empBranch;
+  late final bool _empIsFieldStaff;
+
+  @override
+  void initState() {
+    super.initState();
+    _sessions = List<AttendanceModel>.from(widget.sessions);
+    final first = _sessions.isNotEmpty ? _sessions.first : null;
+    _empId = first?.userId ?? '';
+    _empName = first?.userName ?? 'Employee';
+    _empDept = (first?.departmentName.isNotEmpty == true)
+        ? first!.departmentName
+        : 'General';
+    _empBranch = (first?.matchedBranchName.isNotEmpty == true)
+        ? first!.matchedBranchName
+        : 'HQ';
+    _empIsFieldStaff = first?.isFieldStaffMode ?? false;
+
+    final parsedInitial =
+        first != null ? DateTime.tryParse(first.date) : null;
+    _selectedDay = parsedInitial ?? DateTime.now();
+    _selectedMonth = DateTime(_selectedDay.year, _selectedDay.month, 1);
+    _customRange = DateTimeRange(
+      start: _selectedDay.subtract(const Duration(days: 6)),
+      end: _selectedDay,
+    );
+  }
+
   @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _fetchByDateMode() async {
+    if (_empId.isEmpty) return;
+    setState(() => _isLoadingRecords = true);
+    final attP = context.read<AttendanceProvider>();
+    List<AttendanceModel> fetched = [];
+
+    if (_dateMode == 'DAY') {
+      fetched = await attP.fetchEmployeeRecords(
+        userId: _empId,
+        date: DateFormat('yyyy-MM-dd').format(_selectedDay),
+      );
+    } else if (_dateMode == 'MONTH') {
+      final firstDay = DateTime(_selectedMonth.year, _selectedMonth.month, 1);
+      final lastDay = DateTime(_selectedMonth.year, _selectedMonth.month + 1, 0);
+      fetched = await attP.fetchEmployeeRecords(
+        userId: _empId,
+        dateFrom: DateFormat('yyyy-MM-dd').format(firstDay),
+        dateTo: DateFormat('yyyy-MM-dd').format(lastDay),
+      );
+    } else if (_dateMode == 'CUSTOM' && _customRange != null) {
+      fetched = await attP.fetchEmployeeRecords(
+        userId: _empId,
+        dateFrom: DateFormat('yyyy-MM-dd').format(_customRange!.start),
+        dateTo: DateFormat('yyyy-MM-dd').format(_customRange!.end),
+      );
+    } else {
+      // ALL TIME
+      fetched = await attP.fetchEmployeeRecords(
+        userId: _empId,
+        dateFrom: '2020-01-01',
+        dateTo: '2099-12-31',
+      );
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _sessions = fetched;
+      _selectedPlace = 'ALL';
+      _isLoadingRecords = false;
+      _expansionEpoch++;
+    });
+  }
+
+  Future<void> _pickDay() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDay,
+      firstDate: DateTime(2024),
+      lastDate: DateTime(2030),
+    );
+    if (picked != null) {
+      setState(() {
+        _dateMode = 'DAY';
+        _selectedDay = picked;
+      });
+      await _fetchByDateMode();
+    }
+  }
+
+  Future<void> _pickCustomRange() async {
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2024),
+      lastDate: DateTime(2030),
+      initialDateRange: _customRange ??
+          DateTimeRange(
+            start: DateTime.now().subtract(const Duration(days: 6)),
+            end: DateTime.now(),
+          ),
+    );
+    if (picked != null) {
+      setState(() {
+        _dateMode = 'CUSTOM';
+        _customRange = picked;
+      });
+      await _fetchByDateMode();
+    }
+  }
+
+  Future<void> _shiftMonth(int delta) async {
+    setState(() {
+      _dateMode = 'MONTH';
+      _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month + delta, 1);
+    });
+    await _fetchByDateMode();
   }
 
   Future<void> _openGoogleMaps(double lat, double lng) async {
@@ -59,71 +193,103 @@ class _EmployeeAttendanceDetailScreenState
         .toList();
   }
 
+  String _sessionPlaceLabel(AttendanceModel rec) {
+    if (rec.checkInShopName.trim().isNotEmpty) return rec.checkInShopName.trim();
+    if (rec.checkOutShopName.trim().isNotEmpty) return rec.checkOutShopName.trim();
+    if (rec.checkInAddress.trim().isNotEmpty) return rec.checkInAddress.trim();
+    if (rec.checkOutAddress.trim().isNotEmpty) return rec.checkOutAddress.trim();
+    return '';
+  }
+
+  String _effectiveStatus(AttendanceModel rec) {
+    if (rec.checkInTime != null && rec.checkOutTime == null) return 'ACTIVE';
+    return rec.status;
+  }
+
+  String _activePeriodLabel() {
+    if (_dateMode == 'DAY') return DateFormat('yyyy-MM-dd').format(_selectedDay);
+    if (_dateMode == 'MONTH') return DateFormat('MMMM yyyy').format(_selectedMonth);
+    if (_dateMode == 'CUSTOM' && _customRange != null) {
+      return '${DateFormat('dd MMM').format(_customRange!.start)} – ${DateFormat('dd MMM yyyy').format(_customRange!.end)}';
+    }
+    return 'All Time';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final sessions = widget.sessions;
-    if (sessions.isEmpty) {
-      return Scaffold(
-        backgroundColor: const Color(0xFFF8FAFC),
-        appBar: AppBar(
-          backgroundColor: Colors.white,
-          foregroundColor: const Color(0xFF0F172A),
-          elevation: 0,
-          title: Text('Attendance Details',
-              style: GoogleFonts.inter(fontWeight: FontWeight.w800)),
-        ),
-        body: Center(
-          child: Text('No attendance records found.',
-              style: GoogleFonts.inter(color: const Color(0xFF64748B))),
-        ),
-      );
-    }
-
-    final first = sessions.first;
-    final last = sessions.last;
-    final isFieldStaff = first.isFieldStaffMode;
-    final punchSessions =
-        sessions.where((s) => s.checkInTime != null).toList();
-    final totalHours =
-        sessions.fold<double>(0.0, (sum, r) => sum + r.workingHours);
-
-    final uniqueShops = <String>{};
-    for (final s in punchSessions) {
-      if (s.checkInShopName.trim().isNotEmpty) {
-        uniqueShops.add(s.checkInShopName.trim().toLowerCase());
-      }
-      if (s.checkOutShopName.trim().isNotEmpty) {
-        uniqueShops.add(s.checkOutShopName.trim().toLowerCase());
+    // Build dynamic list of unique places/clients from loaded sessions
+    final uniquePlacesList = <String>[];
+    final seenPlacesLower = <String>{};
+    for (final s in _sessions) {
+      final p = _sessionPlaceLabel(s);
+      if (p.isNotEmpty && seenPlacesLower.add(p.toLowerCase())) {
+        uniquePlacesList.add(p);
       }
     }
-
-    final firstInStr = first.checkInTime != null
-        ? DateFormat('hh:mm a').format(first.checkInTime!.toLocal())
-        : '--';
-    final lastOutStr = last.checkOutTime != null
-        ? DateFormat('hh:mm a').format(last.checkOutTime!.toLocal())
-        : (last.checkInTime != null ? 'Active' : '--');
+    uniquePlacesList.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final safePlace = (_selectedPlace == 'ALL' || uniquePlacesList.contains(_selectedPlace))
+        ? _selectedPlace
+        : 'ALL';
 
     final q = _searchQuery.trim().toLowerCase();
     final filteredEntries = <MapEntry<int, AttendanceModel>>[];
-    for (int i = 0; i < sessions.length; i++) {
-      final s = sessions[i];
-      if (q.isEmpty ||
-          s.checkInShopName.toLowerCase().contains(q) ||
-          s.checkOutShopName.toLowerCase().contains(q) ||
-          s.checkInClientPhone.toLowerCase().contains(q) ||
-          s.checkOutClientPhone.toLowerCase().contains(q) ||
-          s.checkInAddress.toLowerCase().contains(q) ||
-          s.checkOutAddress.toLowerCase().contains(q) ||
-          s.earlyCheckoutReason.toLowerCase().contains(q) ||
-          s.date.toLowerCase().contains(q)) {
-        filteredEntries.add(MapEntry(i, s));
+    for (int i = 0; i < _sessions.length; i++) {
+      final s = _sessions[i];
+      if (safePlace != 'ALL') {
+        final placeMatch = s.checkInShopName.trim().toLowerCase() == safePlace.toLowerCase() ||
+            s.checkOutShopName.trim().toLowerCase() == safePlace.toLowerCase() ||
+            s.checkInAddress.trim().toLowerCase() == safePlace.toLowerCase() ||
+            s.checkOutAddress.trim().toLowerCase() == safePlace.toLowerCase();
+        if (!placeMatch) continue;
+      }
+      if (_selectedStatus != 'ALL') {
+        if (_effectiveStatus(s) != _selectedStatus) continue;
+      }
+      if (q.isNotEmpty) {
+        final textMatch = s.checkInShopName.toLowerCase().contains(q) ||
+            s.checkOutShopName.toLowerCase().contains(q) ||
+            s.checkInClientPhone.toLowerCase().contains(q) ||
+            s.checkOutClientPhone.toLowerCase().contains(q) ||
+            s.checkInAddress.toLowerCase().contains(q) ||
+            s.checkOutAddress.toLowerCase().contains(q) ||
+            s.earlyCheckoutReason.toLowerCase().contains(q) ||
+            s.date.toLowerCase().contains(q);
+        if (!textMatch) continue;
+      }
+      filteredEntries.add(MapEntry(i, s));
+    }
+
+    final filteredSessions = filteredEntries.map((e) => e.value).toList();
+    final punchSessions =
+        filteredSessions.where((s) => s.checkInTime != null).toList();
+    final totalHours =
+        filteredSessions.fold<double>(0.0, (sum, r) => sum + r.workingHours);
+
+    final uniqueClients = <String>{};
+    final uniqueDays = <String>{};
+    for (final s in punchSessions) {
+      if (s.date.isNotEmpty) uniqueDays.add(s.date);
+      if (s.checkInShopName.trim().isNotEmpty) {
+        uniqueClients.add(s.checkInShopName.trim().toLowerCase());
+      }
+      if (s.checkOutShopName.trim().isNotEmpty) {
+        uniqueClients.add(s.checkOutShopName.trim().toLowerCase());
       }
     }
+
+    final firstPunch = punchSessions.isNotEmpty ? punchSessions.first : null;
+    final lastPunch = punchSessions.isNotEmpty ? punchSessions.last : null;
+    final firstInStr = firstPunch?.checkInTime != null
+        ? DateFormat('hh:mm a').format(firstPunch!.checkInTime!.toLocal())
+        : '--';
+    final lastOutStr = lastPunch?.checkOutTime != null
+        ? DateFormat('hh:mm a').format(lastPunch!.checkOutTime!.toLocal())
+        : (lastPunch?.checkInTime != null ? 'Active' : '--');
 
     final width = MediaQuery.of(context).size.width;
     final isWide = width >= 820;
     final hPad = isWide ? 24.0 : 12.0;
+    final isMultiDay = _dateMode != 'DAY';
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -144,17 +310,17 @@ class _EmployeeAttendanceDetailScreenState
               width: 34,
               height: 34,
               decoration: BoxDecoration(
-                color: (isFieldStaff
+                color: (_empIsFieldStaff
                         ? const Color(0xFF0284C7)
                         : const Color(0xFF10B981))
                     .withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(9),
               ),
               child: Icon(
-                isFieldStaff
+                _empIsFieldStaff
                     ? Icons.directions_car_rounded
                     : Icons.fingerprint_rounded,
-                color: isFieldStaff
+                color: _empIsFieldStaff
                     ? const Color(0xFF0284C7)
                     : const Color(0xFF059669),
                 size: 18,
@@ -170,7 +336,7 @@ class _EmployeeAttendanceDetailScreenState
                     children: [
                       Flexible(
                         child: Text(
-                          first.userName,
+                          _empName,
                           style: GoogleFonts.inter(
                             fontSize: 15,
                             fontWeight: FontWeight.w800,
@@ -184,24 +350,24 @@ class _EmployeeAttendanceDetailScreenState
                         padding: const EdgeInsets.symmetric(
                             horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: (isFieldStaff
+                          color: (_empIsFieldStaff
                                   ? AppColors.neonCyan
                                   : const Color(0xFF10B981))
                               .withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(5),
                           border: Border.all(
-                            color: (isFieldStaff
+                            color: (_empIsFieldStaff
                                     ? AppColors.neonCyan
                                     : const Color(0xFF10B981))
                                 .withValues(alpha: 0.35),
                           ),
                         ),
                         child: Text(
-                          isFieldStaff ? 'Field Staff' : 'Office',
+                          _empIsFieldStaff ? 'Field Staff' : 'Regular',
                           style: GoogleFonts.inter(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
-                            color: isFieldStaff
+                            color: _empIsFieldStaff
                                 ? const Color(0xFF0284C7)
                                 : const Color(0xFF047857),
                           ),
@@ -210,7 +376,7 @@ class _EmployeeAttendanceDetailScreenState
                     ],
                   ),
                   Text(
-                    '${first.departmentName.isNotEmpty ? first.departmentName : 'General'} • ${first.matchedBranchName.isNotEmpty ? first.matchedBranchName : 'HQ'} • ${first.date}',
+                    '$_empDept • $_empBranch • ${_activePeriodLabel()}',
                     style: GoogleFonts.inter(
                       fontSize: 11,
                       color: const Color(0xFF64748B),
@@ -222,6 +388,15 @@ class _EmployeeAttendanceDetailScreenState
             ),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            icon: const Icon(Icons.refresh_rounded,
+                color: Color(0xFF475569), size: 20),
+            onPressed: _fetchByDateMode,
+          ),
+          const SizedBox(width: 6),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Container(height: 1, color: const Color(0xFFE2E8F0)),
@@ -229,9 +404,9 @@ class _EmployeeAttendanceDetailScreenState
       ),
       body: Column(
         children: [
-          // Compact unified KPI Strip (full width, low height)
+          // Compact unified KPI Strip
           Padding(
-            padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 12),
+            padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 10),
             child: Container(
               decoration: BoxDecoration(
                 color: Colors.white,
@@ -244,8 +419,10 @@ class _EmployeeAttendanceDetailScreenState
                         children: [
                           Expanded(
                             child: _buildStatItem(
-                              label: 'Total Punches',
-                              value: '${punchSessions.length}',
+                              label: isMultiDay ? 'Present Days / Punches' : 'Total Punches',
+                              value: isMultiDay
+                                  ? '${uniqueDays.length}d (${punchSessions.length})'
+                                  : '${punchSessions.length}',
                               icon: Icons.fingerprint_rounded,
                               color: const Color(0xFF2563EB),
                             ),
@@ -254,14 +431,14 @@ class _EmployeeAttendanceDetailScreenState
                               width: 1, thickness: 1, color: Color(0xFFE2E8F0)),
                           Expanded(
                             child: _buildStatItem(
-                              label: isFieldStaff
-                                  ? 'Shops Visited'
+                              label: _empIsFieldStaff
+                                  ? 'Clients Visited'
                                   : 'Active Sessions',
-                              value: isFieldStaff
-                                  ? '${uniqueShops.length}'
+                              value: _empIsFieldStaff
+                                  ? '${uniqueClients.length}'
                                   : '${punchSessions.where((s) => s.checkOutTime == null).length}',
-                              icon: isFieldStaff
-                                  ? Icons.storefront_rounded
+                              icon: _empIsFieldStaff
+                                  ? Icons.location_city_rounded
                                   : Icons.work_history_rounded,
                               color: const Color(0xFF059669),
                             ),
@@ -297,8 +474,10 @@ class _EmployeeAttendanceDetailScreenState
                             children: [
                               Expanded(
                                 child: _buildStatItem(
-                                  label: 'Total Punches',
-                                  value: '${punchSessions.length}',
+                                  label: isMultiDay ? 'Days / Punches' : 'Total Punches',
+                                  value: isMultiDay
+                                      ? '${uniqueDays.length}d (${punchSessions.length})'
+                                      : '${punchSessions.length}',
                                   icon: Icons.fingerprint_rounded,
                                   color: const Color(0xFF2563EB),
                                 ),
@@ -309,14 +488,12 @@ class _EmployeeAttendanceDetailScreenState
                                   color: Color(0xFFE2E8F0)),
                               Expanded(
                                 child: _buildStatItem(
-                                  label: isFieldStaff
-                                      ? 'Shops Visited'
-                                      : 'Active',
-                                  value: isFieldStaff
-                                      ? '${uniqueShops.length}'
+                                  label: _empIsFieldStaff ? 'Clients' : 'Active',
+                                  value: _empIsFieldStaff
+                                      ? '${uniqueClients.length}'
                                       : '${punchSessions.where((s) => s.checkOutTime == null).length}',
-                                  icon: isFieldStaff
-                                      ? Icons.storefront_rounded
+                                  icon: _empIsFieldStaff
+                                      ? Icons.location_city_rounded
                                       : Icons.work_history_rounded,
                                   color: const Color(0xFF059669),
                                 ),
@@ -358,7 +535,262 @@ class _EmployeeAttendanceDetailScreenState
             ),
           ),
 
-          // Unified Sessions Card (header toolbar + expansion rows)
+          // Unified Filter Bar: Segmented Date Control (Left) + Place & Status Dropdowns (Right)
+          Padding(
+            padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Builder(
+                builder: (_) {
+                  final segmentedTrack = Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildDateModePill('DAY', 'Day'),
+                        _buildDateModePill('MONTH', 'Month'),
+                        _buildDateModePill('CUSTOM', 'Custom'),
+                        _buildDateModePill('ALL', 'All Time'),
+                      ],
+                    ),
+                  );
+
+                  Widget? datePickerControl;
+                  if (_dateMode == 'DAY') {
+                    datePickerControl = InkWell(
+                      onTap: _pickDay,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        height: 36,
+                        padding: const EdgeInsets.symmetric(horizontal: 11),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFCBD5E1)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.calendar_today_rounded,
+                                size: 13, color: Color(0xFF2563EB)),
+                            const SizedBox(width: 7),
+                            Text(
+                              DateFormat('yyyy-MM-dd').format(_selectedDay),
+                              style: GoogleFonts.robotoMono(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF0F172A),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  } else if (_dateMode == 'MONTH') {
+                    datePickerControl = Container(
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 30, minHeight: 36),
+                            icon: const Icon(Icons.chevron_left_rounded, size: 18, color: Color(0xFF475569)),
+                            onPressed: () => _shiftMonth(-1),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: Text(
+                              DateFormat('MMM yyyy').format(_selectedMonth),
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF0F172A),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 30, minHeight: 36),
+                            icon: const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF475569)),
+                            onPressed: () => _shiftMonth(1),
+                          ),
+                        ],
+                      ),
+                    );
+                  } else if (_dateMode == 'CUSTOM') {
+                    datePickerControl = InkWell(
+                      onTap: _pickCustomRange,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        height: 36,
+                        padding: const EdgeInsets.symmetric(horizontal: 11),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFCBD5E1)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.date_range_rounded,
+                                size: 14, color: Color(0xFF2563EB)),
+                            const SizedBox(width: 7),
+                            Text(
+                              _customRange != null
+                                  ? '${DateFormat('dd MMM').format(_customRange!.start)} → ${DateFormat('dd MMM yyyy').format(_customRange!.end)}'
+                                  : 'Select Range',
+                              style: GoogleFonts.robotoMono(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF0F172A),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+
+                  final placeDropdown = Container(
+                    width: isWide ? 190 : double.infinity,
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: safePlace != 'ALL'
+                            ? const Color(0xFF2563EB)
+                            : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: safePlace,
+                        isExpanded: true,
+                        dropdownColor: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        style: GoogleFonts.inter(
+                            fontSize: 12, color: const Color(0xFF0F172A)),
+                        icon: const Icon(Icons.arrow_drop_down_rounded,
+                            size: 18, color: Color(0xFF64748B)),
+                        items: [
+                          const DropdownMenuItem(
+                            value: 'ALL',
+                            child: Text('All Places / Clients',
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                          ...uniquePlacesList.map(
+                            (p) => DropdownMenuItem(
+                              value: p,
+                              child: Text(p, overflow: TextOverflow.ellipsis),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) =>
+                            setState(() => _selectedPlace = v ?? 'ALL'),
+                      ),
+                    ),
+                  );
+
+                  final statusDropdown = Container(
+                    width: isWide ? 140 : double.infinity,
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: _selectedStatus != 'ALL'
+                            ? const Color(0xFF2563EB)
+                            : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: _selectedStatus,
+                        isExpanded: true,
+                        dropdownColor: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        style: GoogleFonts.inter(
+                            fontSize: 12, color: const Color(0xFF0F172A)),
+                        icon: const Icon(Icons.arrow_drop_down_rounded,
+                            size: 18, color: Color(0xFF64748B)),
+                        items: const [
+                          DropdownMenuItem(value: 'ALL', child: Text('All Statuses')),
+                          DropdownMenuItem(value: 'ACTIVE', child: Text('Active')),
+                          DropdownMenuItem(value: 'PRESENT', child: Text('Present')),
+                          DropdownMenuItem(value: 'LATE', child: Text('Late')),
+                          DropdownMenuItem(value: 'OUT_OF_FENCE', child: Text('Out of Fence')),
+                        ],
+                        onChanged: (v) =>
+                            setState(() => _selectedStatus = v ?? 'ALL'),
+                      ),
+                    ),
+                  );
+
+                  if (isWide) {
+                    return Row(
+                      children: [
+                        segmentedTrack,
+                        if (datePickerControl != null) ...[
+                          const SizedBox(width: 10),
+                          datePickerControl,
+                        ],
+                        const Spacer(),
+                        placeDropdown,
+                        const SizedBox(width: 8),
+                        statusDropdown,
+                      ],
+                    );
+                  }
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            segmentedTrack,
+                            if (datePickerControl != null) ...[
+                              const SizedBox(width: 8),
+                              datePickerControl,
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(child: placeDropdown),
+                          const SizedBox(width: 8),
+                          Expanded(child: statusDropdown),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+
+          // Unified Sessions Card
           Expanded(
             child: Padding(
               padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 16),
@@ -405,7 +837,7 @@ class _EmployeeAttendanceDetailScreenState
                                 const Spacer(),
                                 SizedBox(
                                   width: 280,
-                                  height: 34,
+                                  height: 36,
                                   child: _buildSearchField(),
                                 ),
                                 const SizedBox(width: 8),
@@ -430,37 +862,39 @@ class _EmployeeAttendanceDetailScreenState
 
                     // Expansion Rows
                     Expanded(
-                      child: filteredEntries.isEmpty
-                          ? Center(
-                              child: Text(
-                                'No sessions match "$_searchQuery".',
-                                style: GoogleFonts.inter(
-                                    color: const Color(0xFF64748B),
-                                    fontSize: 13),
-                              ),
-                            )
-                          : ListView.separated(
-                              itemCount: filteredEntries.length,
-                              separatorBuilder: (_, __) => const Divider(
-                                  height: 1,
-                                  thickness: 1,
-                                  color: Color(0xFFF1F5F9)),
-                              itemBuilder: (context, listIdx) {
-                                final entry = filteredEntries[listIdx];
-                                final originalIdx = entry.key;
-                                final rec = entry.value;
-                                final isLatest =
-                                    originalIdx == sessions.length - 1;
-                                final initiallyExpanded =
-                                    _expandAll || isLatest;
-                                return _buildSessionRow(
-                                  rec: rec,
-                                  sessionNumber: originalIdx + 1,
-                                  initiallyExpanded: initiallyExpanded,
-                                  isWide: isWide,
-                                );
-                              },
-                            ),
+                      child: _isLoadingRecords
+                          ? const Center(child: CircularProgressIndicator())
+                          : filteredEntries.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    'No attendance sessions found for the selected filter.',
+                                    style: GoogleFonts.inter(
+                                        color: const Color(0xFF64748B),
+                                        fontSize: 13),
+                                  ),
+                                )
+                              : ListView.separated(
+                                  itemCount: filteredEntries.length,
+                                  separatorBuilder: (_, __) => const Divider(
+                                      height: 1,
+                                      thickness: 1,
+                                      color: Color(0xFFF1F5F9)),
+                                  itemBuilder: (context, listIdx) {
+                                    final entry = filteredEntries[listIdx];
+                                    final rec = entry.value;
+                                    final isLatest =
+                                        listIdx == filteredEntries.length - 1;
+                                    final initiallyExpanded =
+                                        _expandAll || isLatest;
+                                    return _buildSessionRow(
+                                      rec: rec,
+                                      sessionNumber: listIdx + 1,
+                                      initiallyExpanded: initiallyExpanded,
+                                      isWide: isWide,
+                                      showDateBadge: isMultiDay,
+                                    );
+                                  },
+                                ),
                     ),
                   ],
                 ),
@@ -472,18 +906,54 @@ class _EmployeeAttendanceDetailScreenState
     );
   }
 
+  Widget _buildDateModePill(String mode, String label) {
+    final active = _dateMode == mode;
+    return InkWell(
+      onTap: () async {
+        if (mode == 'CUSTOM') {
+          await _pickCustomRange();
+          return;
+        }
+        if (_dateMode != mode) {
+          setState(() => _dateMode = mode);
+          await _fetchByDateMode();
+        }
+      },
+      borderRadius: BorderRadius.circular(7),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFF0F172A) : Colors.transparent,
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: Text(
+          label,
+          style: GoogleFonts.inter(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: active ? Colors.white : const Color(0xFF475569),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildSearchField() {
     return TextField(
       controller: _searchCtrl,
       onChanged: (v) => setState(() => _searchQuery = v),
-      style: GoogleFonts.inter(fontSize: 12.5),
+      maxLines: 1,
+      textAlignVertical: TextAlignVertical.center,
+      style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF0F172A)),
       decoration: InputDecoration(
-        hintText: 'Search shop, phone, place, note...',
+        hintText: 'Search client, phone, place, note...',
         hintStyle:
             GoogleFonts.inter(fontSize: 12, color: const Color(0xFF94A3B8)),
         prefixIcon: const Icon(Icons.search_rounded,
             size: 16, color: Color(0xFF64748B)),
-        prefixIconConstraints: const BoxConstraints(minWidth: 34),
+        prefixIconConstraints:
+            const BoxConstraints(minWidth: 34, minHeight: 36),
         suffixIcon: _searchQuery.isNotEmpty
             ? IconButton(
                 padding: EdgeInsets.zero,
@@ -497,9 +967,7 @@ class _EmployeeAttendanceDetailScreenState
             : null,
         filled: true,
         fillColor: const Color(0xFFF8FAFC),
-        isDense: true,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
@@ -514,7 +982,7 @@ class _EmployeeAttendanceDetailScreenState
 
   Widget _buildExpandToggleButton() {
     return SizedBox(
-      height: 34,
+      height: 36,
       child: OutlinedButton.icon(
         onPressed: () {
           setState(() {
@@ -602,6 +1070,7 @@ class _EmployeeAttendanceDetailScreenState
     required int sessionNumber,
     required bool initiallyExpanded,
     required bool isWide,
+    required bool showDateBadge,
   }) {
     final inTime = rec.checkInTime != null
         ? DateFormat('hh:mm a').format(rec.checkInTime!.toLocal())
@@ -629,7 +1098,7 @@ class _EmployeeAttendanceDetailScreenState
     final notesList = _parseFormattedNotes(rec.earlyCheckoutReason);
 
     final punchInWidget = _buildLocationBlock(
-      label: isFieldStaff ? 'PUNCH-IN SHOP & LOCATION' : 'PUNCH-IN LOCATION',
+      label: isFieldStaff ? 'PUNCH-IN CLIENT & LOCATION' : 'PUNCH-IN LOCATION',
       accentColor: const Color(0xFF059669),
       shopName: rec.checkInShopName,
       clientPhone: rec.checkInClientPhone,
@@ -642,7 +1111,7 @@ class _EmployeeAttendanceDetailScreenState
     final punchOutWidget = rec.checkOutTime != null
         ? _buildLocationBlock(
             label: isFieldStaff
-                ? 'PUNCH-OUT SHOP & LOCATION'
+                ? 'PUNCH-OUT CLIENT & LOCATION'
                 : 'PUNCH-OUT LOCATION',
             accentColor: const Color(0xFFDC2626),
             shopName: rec.checkOutShopName,
@@ -688,6 +1157,25 @@ class _EmployeeAttendanceDetailScreenState
                     flex: 4,
                     child: Row(
                       children: [
+                        if (showDateBadge && rec.date.isNotEmpty) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              rec.date,
+                              style: GoogleFonts.robotoMono(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF475569),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                         Flexible(
                           child: Text(
                             primaryTitle,
@@ -767,6 +1255,15 @@ class _EmployeeAttendanceDetailScreenState
                     spacing: 8,
                     runSpacing: 2,
                     children: [
+                      if (showDateBadge && rec.date.isNotEmpty)
+                        Text(
+                          rec.date,
+                          style: GoogleFonts.robotoMono(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF0F172A),
+                          ),
+                        ),
                       Text(
                         '$inTime → $outTime',
                         style: GoogleFonts.robotoMono(
@@ -951,7 +1448,7 @@ class _EmployeeAttendanceDetailScreenState
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: Icon(
-              hasShop ? Icons.storefront_rounded : Icons.location_on_rounded,
+              hasShop ? Icons.location_city_rounded : Icons.location_on_rounded,
               size: 16,
               color: accentColor,
             ),

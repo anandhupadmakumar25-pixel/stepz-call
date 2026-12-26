@@ -12,7 +12,7 @@ class EmployeeProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
-  Future<void> fetchEmployees({String? teamId, String? branchId, String? search}) async {
+  Future<void> fetchEmployees({String? teamId, String? branchId, String? search, String? status}) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -21,6 +21,7 @@ class EmployeeProvider extends ChangeNotifier {
       final params = <String>[];
       if (teamId != null && teamId.isNotEmpty && teamId != 'ALL') params.add('team=$teamId');
       if (branchId != null && branchId.isNotEmpty && branchId != 'ALL') params.add('branch=$branchId');
+      if (status != null && status.isNotEmpty && status != 'ALL') params.add('status=${status.toLowerCase()}');
       if (search != null && search.isNotEmpty) params.add('search=${Uri.encodeComponent(search)}');
       final query = params.isNotEmpty ? '?${params.join('&')}' : '';
 

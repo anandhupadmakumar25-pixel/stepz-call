@@ -60,12 +60,14 @@ class _LineItemEntry {
   final TextEditingController discountController = TextEditingController(text: '0');
   final TextEditingController totalController = TextEditingController(text: '0.00');
   final Map<String, TextEditingController> customControllers = {};
+  final FocusNode codeFocusNode = FocusNode();
 
   _LineItemEntry({this.rowType = 'ITEM'});
 
   bool get isSectionTitle => rowType == 'SECTION_TITLE';
 
   void dispose() {
+    codeFocusNode.dispose();
     titleController.dispose();
     itemCodeController.dispose();
     descriptionController.dispose();
@@ -767,6 +769,25 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     item.totalController.addListener(() => setState(() {}));
     _items.add(item);
     return item;
+  }
+
+  void _handleRowEnterSubmit(int idx) {
+    if (idx < _items.length - 1) {
+      final nextRow = _items[idx + 1];
+      if (!nextRow.isSectionTitle) {
+        nextRow.codeFocusNode.requestFocus();
+      }
+      return;
+    }
+    late _LineItemEntry newRow;
+    setState(() {
+      newRow = _addItemRow();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        newRow.codeFocusNode.requestFocus();
+      }
+    });
   }
 
   void _addSectionTitleRow() {
@@ -2953,6 +2974,8 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                                     Expanded(
                                                       child: TextFormField(
                                                         controller: item.titleController,
+                                                        textInputAction: TextInputAction.next,
+                                                        onFieldSubmitted: (_) => _handleRowEnterSubmit(idx),
                                                         style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)),
                                                         decoration: const InputDecoration(
                                                           hintText: 'Enter Section / Title Header (e.g. Phase 1: Planning, Hardware Components...)',
@@ -2994,6 +3017,9 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                                     width: 85,
                                                     child: TextFormField(
                                                       controller: item.itemCodeController,
+                                                      focusNode: item.codeFocusNode,
+                                                      textInputAction: TextInputAction.next,
+                                                      onFieldSubmitted: (_) => _handleRowEnterSubmit(idx),
                                                       style: GoogleFonts.inter(fontSize: 12),
                                                       decoration: const InputDecoration(
                                                         hintText: 'Code',
@@ -3118,6 +3144,8 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                                       width: 120,
                                                       child: TextFormField(
                                                         controller: item.getCustomController(col, () => setState(() {})),
+                                                        textInputAction: TextInputAction.next,
+                                                        onFieldSubmitted: (_) => _handleRowEnterSubmit(idx),
                                                         style: GoogleFonts.inter(fontSize: 12),
                                                         decoration: InputDecoration(
                                                           hintText: col,
@@ -3137,6 +3165,8 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                                         controller: item.qtyController,
                                                         textAlign: TextAlign.right,
                                                         keyboardType: TextInputType.number,
+                                                        textInputAction: TextInputAction.next,
+                                                        onFieldSubmitted: (_) => _handleRowEnterSubmit(idx),
                                                         validator: (v) => (double.tryParse(v ?? '') ?? 0) < 0 ? '≥0' : null,
                                                         style: GoogleFonts.robotoMono(fontSize: 12),
                                                         decoration: const InputDecoration(
@@ -3156,6 +3186,8 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                                         controller: item.rateController,
                                                         textAlign: TextAlign.right,
                                                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                                        textInputAction: TextInputAction.next,
+                                                        onFieldSubmitted: (_) => _handleRowEnterSubmit(idx),
                                                         validator: (v) => (double.tryParse(v ?? '') ?? 0) < 0 ? '≥0' : null,
                                                         style: GoogleFonts.robotoMono(fontSize: 12),
                                                         decoration: const InputDecoration(
@@ -3175,6 +3207,8 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                                         controller: item.taxController,
                                                         textAlign: TextAlign.right,
                                                         keyboardType: TextInputType.number,
+                                                        textInputAction: TextInputAction.next,
+                                                        onFieldSubmitted: (_) => _handleRowEnterSubmit(idx),
                                                         validator: (v) => (double.tryParse(v ?? '') ?? 0) < 0 ? '≥0' : null,
                                                         style: GoogleFonts.robotoMono(fontSize: 12),
                                                         decoration: const InputDecoration(
@@ -3194,6 +3228,8 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                                         controller: item.cstController,
                                                         textAlign: TextAlign.right,
                                                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                                        textInputAction: TextInputAction.next,
+                                                        onFieldSubmitted: (_) => _handleRowEnterSubmit(idx),
                                                         style: GoogleFonts.robotoMono(fontSize: 12, color: const Color(0xFF0F172A)),
                                                         decoration: const InputDecoration(
                                                           hintText: '0.00',
@@ -3240,6 +3276,8 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                                             controller: item.totalController,
                                                             textAlign: TextAlign.right,
                                                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                                            textInputAction: TextInputAction.next,
+                                                            onFieldSubmitted: (_) => _handleRowEnterSubmit(idx),
                                                             style: GoogleFonts.robotoMono(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)),
                                                             decoration: const InputDecoration(
                                                               hintText: '0.00',

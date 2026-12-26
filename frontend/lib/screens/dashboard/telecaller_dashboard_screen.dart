@@ -14,6 +14,7 @@ import '../../models/lead_model.dart';
 import '../tasks/calling_tasks_screen.dart';
 import '../callbacks/callback_screen.dart';
 import '../leads/lead_directory_screen.dart';
+import '../attendance/client_visits_screen.dart';
 import '../calls/call_outcome_dialog.dart';
 import '../quotations/quotation_form_dialog.dart';
 
@@ -41,7 +42,9 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
     context.read<DashboardProvider>().fetchTelecallerDashboard();
     context.read<LeadProvider>().fetchTasks();
     context.read<LeadProvider>().fetchLeads();
-    context.read<AttendanceProvider>().fetchTodayStatus();
+    final attP = context.read<AttendanceProvider>();
+    attP.fetchTodayStatus();
+    attP.fetchFieldShops();
   }
 
   String _getGreeting() {
@@ -734,97 +737,198 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
   // 3. RESPONSIVE ZERO-OVERFLOW STAT CARDS
   // ==========================================
   Widget _buildLuxuryStatCards(DashboardProvider dash, bool isDesktop, bool isMobile) {
-    final cards = [
-      _StatCardItem(
-        title: 'Assigned Leads',
-        value: '${dash.telecallerAssignedLeads}',
-        subtitle: '${dash.telecallerCompletedLeads} completed',
-        icon: Icons.assignment_ind_rounded,
-        badge: 'Queue',
-        badgeColor: const Color(0xFF0284C7),
-        accentGradient: const [Color(0xFF0284C7), Color(0xFF38BDF8)],
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const LeadDirectoryScreen()),
-          ).then((_) {
-            if (mounted) _loadData();
-          });
-        },
-      ),
-      _StatCardItem(
-        title: 'Callbacks Due Today',
-        value: '${dash.telecallerCallbacksDueToday}',
-        subtitle: dash.telecallerCallbacksDueToday > 0 ? 'Urgent follow-ups' : 'Queue cleared',
-        icon: Icons.alarm_rounded,
-        badge: 'Today',
-        badgeColor: const Color(0xFFD97706),
-        accentGradient: const [Color(0xFFD97706), Color(0xFFF59E0B)],
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const CallbackScreen()),
-          ).then((_) {
-            if (mounted) _loadData();
-          });
-        },
-      ),
-      _StatCardItem(
-        title: 'Upcoming Callbacks',
-        value: '${dash.telecallerCallbacksUpcoming}',
-        subtitle: 'Future follow-ups',
-        icon: Icons.event_note_rounded,
-        badge: 'Scheduled',
-        badgeColor: const Color(0xFF7C3AED),
-        accentGradient: const [Color(0xFF7C3AED), Color(0xFFA78BFA)],
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const CallbackScreen()),
-          ).then((_) {
-            if (mounted) _loadData();
-          });
-        },
-      ),
-      _StatCardItem(
-        title: 'Overdue Callbacks',
-        value: '${dash.telecallerCallbacksOverdue}',
-        subtitle: dash.telecallerCallbacksOverdue > 0 ? 'Immediate action required' : 'No overdue calls',
-        icon: Icons.warning_amber_rounded,
-        badge: dash.telecallerCallbacksOverdue > 0 ? 'Action Req' : 'Zero',
-        badgeColor: dash.telecallerCallbacksOverdue > 0 ? const Color(0xFFDC2626) : const Color(0xFF2563EB),
-        accentGradient: dash.telecallerCallbacksOverdue > 0
-            ? const [Color(0xFFDC2626), Color(0xFFF87171)]
-            : const [Color(0xFF2563EB), Color(0xFF10B981)],
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const CallbackScreen()),
-          ).then((_) {
-            if (mounted) _loadData();
-          });
-        },
-      ),
-      _StatCardItem(
-        title: 'Completed Deals',
-        value: '${dash.telecallerCompletedLeads}',
-        subtitle: 'Closed & completed',
-        icon: Icons.verified_rounded,
-        badge: 'Closed',
-        badgeColor: const Color(0xFF10B981),
-        accentGradient: const [Color(0xFF10B981), Color(0xFF34D399)],
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => const LeadDirectoryScreen(initialStatusFilter: 'COMPLETED'),
+    final attP = context.watch<AttendanceProvider>();
+    final leadP = context.watch<LeadProvider>();
+    final isFieldStaff = attP.isFieldStaff;
+    final pendingTasksCount = leadP.tasks
+        .where((t) => t.status != 'COMPLETED' && t.status != 'CANCELLED')
+        .length;
+
+    final List<_StatCardItem> cards = isFieldStaff
+        ? [
+            _StatCardItem(
+              title: 'Client Visits',
+              value: '${attP.fieldShops.length}',
+              subtitle: '${attP.sessionsTodayCount} punches today',
+              icon: Icons.location_city_rounded,
+              badge: 'Field',
+              badgeColor: const Color(0xFF0284C7),
+              accentGradient: const [Color(0xFF0284C7), Color(0xFF38BDF8)],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ClientVisitsScreen()),
+                ).then((_) {
+                  if (mounted) _loadData();
+                });
+              },
             ),
-          ).then((_) {
-            if (mounted) _loadData();
-          });
-        },
-      ),
-    ];
+            _StatCardItem(
+              title: 'Calls Today',
+              value: '${dash.telecallerCallsToday}',
+              subtitle: 'Target: ${dash.telecallerDailyTarget}/day',
+              icon: Icons.call_rounded,
+              badge: 'Calls',
+              badgeColor: const Color(0xFF2563EB),
+              accentGradient: const [Color(0xFF2563EB), Color(0xFF60A5FA)],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const LeadDirectoryScreen()),
+                ).then((_) {
+                  if (mounted) _loadData();
+                });
+              },
+            ),
+            _StatCardItem(
+              title: 'Assigned Leads',
+              value: '${dash.telecallerAssignedLeads}',
+              subtitle: '${dash.telecallerCompletedLeads} converted',
+              icon: Icons.assignment_ind_rounded,
+              badge: 'Leads',
+              badgeColor: const Color(0xFF10B981),
+              accentGradient: const [Color(0xFF10B981), Color(0xFF34D399)],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const LeadDirectoryScreen()),
+                ).then((_) {
+                  if (mounted) _loadData();
+                });
+              },
+            ),
+            _StatCardItem(
+              title: 'Callbacks Due',
+              value: '${dash.telecallerCallbacksDueToday}',
+              subtitle: dash.telecallerCallbacksOverdue > 0
+                  ? '${dash.telecallerCallbacksOverdue} overdue'
+                  : '${dash.telecallerCallbacksUpcoming} upcoming',
+              icon: Icons.alarm_rounded,
+              badge: dash.telecallerCallbacksOverdue > 0 ? 'Overdue' : 'Today',
+              badgeColor: dash.telecallerCallbacksOverdue > 0
+                  ? const Color(0xFFDC2626)
+                  : const Color(0xFFD97706),
+              accentGradient: dash.telecallerCallbacksOverdue > 0
+                  ? const [Color(0xFFDC2626), Color(0xFFF87171)]
+                  : const [Color(0xFFD97706), Color(0xFFF59E0B)],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const CallbackScreen()),
+                ).then((_) {
+                  if (mounted) _loadData();
+                });
+              },
+            ),
+            _StatCardItem(
+              title: 'My Tasks',
+              value: '$pendingTasksCount',
+              subtitle: '${leadP.tasks.length} total assigned',
+              icon: Icons.assignment_turned_in_rounded,
+              badge: 'Tasks',
+              badgeColor: const Color(0xFF7C3AED),
+              accentGradient: const [Color(0xFF7C3AED), Color(0xFFA78BFA)],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const CallingTasksScreen()),
+                ).then((_) {
+                  if (mounted) _loadData();
+                });
+              },
+            ),
+          ]
+        : [
+            _StatCardItem(
+              title: 'Assigned Leads',
+              value: '${dash.telecallerAssignedLeads}',
+              subtitle: '${dash.telecallerCompletedLeads} completed',
+              icon: Icons.assignment_ind_rounded,
+              badge: 'Queue',
+              badgeColor: const Color(0xFF0284C7),
+              accentGradient: const [Color(0xFF0284C7), Color(0xFF38BDF8)],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const LeadDirectoryScreen()),
+                ).then((_) {
+                  if (mounted) _loadData();
+                });
+              },
+            ),
+            _StatCardItem(
+              title: 'Callbacks Due Today',
+              value: '${dash.telecallerCallbacksDueToday}',
+              subtitle: dash.telecallerCallbacksDueToday > 0 ? 'Urgent follow-ups' : 'Queue cleared',
+              icon: Icons.alarm_rounded,
+              badge: 'Today',
+              badgeColor: const Color(0xFFD97706),
+              accentGradient: const [Color(0xFFD97706), Color(0xFFF59E0B)],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const CallbackScreen()),
+                ).then((_) {
+                  if (mounted) _loadData();
+                });
+              },
+            ),
+            _StatCardItem(
+              title: 'Upcoming Callbacks',
+              value: '${dash.telecallerCallbacksUpcoming}',
+              subtitle: 'Future follow-ups',
+              icon: Icons.event_note_rounded,
+              badge: 'Scheduled',
+              badgeColor: const Color(0xFF7C3AED),
+              accentGradient: const [Color(0xFF7C3AED), Color(0xFFA78BFA)],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const CallbackScreen()),
+                ).then((_) {
+                  if (mounted) _loadData();
+                });
+              },
+            ),
+            _StatCardItem(
+              title: 'Overdue Callbacks',
+              value: '${dash.telecallerCallbacksOverdue}',
+              subtitle: dash.telecallerCallbacksOverdue > 0 ? 'Immediate action required' : 'No overdue calls',
+              icon: Icons.warning_amber_rounded,
+              badge: dash.telecallerCallbacksOverdue > 0 ? 'Action Req' : 'Zero',
+              badgeColor: dash.telecallerCallbacksOverdue > 0 ? const Color(0xFFDC2626) : const Color(0xFF2563EB),
+              accentGradient: dash.telecallerCallbacksOverdue > 0
+                  ? const [Color(0xFFDC2626), Color(0xFFF87171)]
+                  : const [Color(0xFF2563EB), Color(0xFF10B981)],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const CallbackScreen()),
+                ).then((_) {
+                  if (mounted) _loadData();
+                });
+              },
+            ),
+            _StatCardItem(
+              title: 'Completed Deals',
+              value: '${dash.telecallerCompletedLeads}',
+              subtitle: 'Closed & completed',
+              icon: Icons.verified_rounded,
+              badge: 'Closed',
+              badgeColor: const Color(0xFF10B981),
+              accentGradient: const [Color(0xFF10B981), Color(0xFF34D399)],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const LeadDirectoryScreen(initialStatusFilter: 'COMPLETED'),
+                  ),
+                ).then((_) {
+                  if (mounted) _loadData();
+                });
+              },
+            ),
+          ];
 
     if (isDesktop) {
       return Row(

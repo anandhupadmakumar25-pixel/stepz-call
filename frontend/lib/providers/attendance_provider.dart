@@ -68,6 +68,8 @@ class AttendanceProvider extends ChangeNotifier {
   Future<List<FieldShopModel>> fetchFieldShops({
     String search = '',
     String status = 'ALL',
+    String employeeId = 'ALL',
+    bool forAutocomplete = false,
   }) async {
     try {
       final params = <String>[];
@@ -76,14 +78,22 @@ class AttendanceProvider extends ChangeNotifier {
       if (status.isNotEmpty && status != 'ALL') {
         params.add('status=${Uri.encodeQueryComponent(status)}');
       }
+      if (forAutocomplete) {
+        params.add('scope=all');
+      } else if (employeeId.isNotEmpty && employeeId != 'ALL') {
+        params.add('employee_id=${Uri.encodeQueryComponent(employeeId)}');
+      }
       final query = params.isNotEmpty ? '?${params.join('&')}' : '';
       final res = await ApiClient.get('/accounts/attendance/field-shops/$query');
       final list = res is List ? res : (res['results'] ?? []);
-      _fieldShops = list
+      final parsed = list
           .map<FieldShopModel>((e) => FieldShopModel.fromJson(e as Map<String, dynamic>))
           .toList();
-      notifyListeners();
-      return _fieldShops;
+      if (!forAutocomplete) {
+        _fieldShops = parsed;
+        notifyListeners();
+      }
+      return parsed;
     } catch (_) {
       return _fieldShops;
     }
@@ -91,6 +101,7 @@ class AttendanceProvider extends ChangeNotifier {
 
   Future<bool> createFieldShop({
     required String shopName,
+    String contactPerson = '',
     String clientPhone = '',
     String address = '',
     String notes = '',
@@ -99,6 +110,7 @@ class AttendanceProvider extends ChangeNotifier {
     try {
       final res = await ApiClient.post('/accounts/attendance/field-shops/', {
         'shop_name': shopName.trim(),
+        'contact_person': contactPerson.trim(),
         'client_phone': clientPhone.trim(),
         'address': address.trim(),
         'notes': notes.trim(),
@@ -121,6 +133,7 @@ class AttendanceProvider extends ChangeNotifier {
   Future<bool> updateFieldShop({
     required String shopId,
     required String shopName,
+    String contactPerson = '',
     String clientPhone = '',
     String address = '',
     String notes = '',
@@ -129,6 +142,7 @@ class AttendanceProvider extends ChangeNotifier {
     try {
       final res = await ApiClient.patch('/accounts/attendance/field-shops/$shopId/', {
         'shop_name': shopName.trim(),
+        'contact_person': contactPerson.trim(),
         'client_phone': clientPhone.trim(),
         'address': address.trim(),
         'notes': notes.trim(),
@@ -140,6 +154,7 @@ class AttendanceProvider extends ChangeNotifier {
         _fieldShops[idx] = FieldShopModel(
           id: updated.id,
           shopName: updated.shopName,
+          contactPerson: updated.contactPerson,
           clientPhone: updated.clientPhone,
           address: updated.address,
           notes: updated.notes,
@@ -189,6 +204,7 @@ class AttendanceProvider extends ChangeNotifier {
     required String shopId,
     required String target, // 'lead' or 'customer'
     required String shopName,
+    String contactPerson = '',
     required String clientPhone,
     String address = '',
     String email = '',
@@ -200,6 +216,7 @@ class AttendanceProvider extends ChangeNotifier {
       final res = await ApiClient.post('/accounts/attendance/field-shops/$shopId/convert/', {
         'target': target,
         'shop_name': shopName.trim(),
+        'contact_person': contactPerson.trim(),
         'client_phone': clientPhone.trim(),
         'address': address.trim(),
         'email': email.trim(),
@@ -214,6 +231,7 @@ class AttendanceProvider extends ChangeNotifier {
           _fieldShops[idx] = FieldShopModel(
             id: updated.id,
             shopName: updated.shopName,
+            contactPerson: updated.contactPerson,
             clientPhone: updated.clientPhone,
             address: updated.address,
             notes: updated.notes,
@@ -247,6 +265,7 @@ class AttendanceProvider extends ChangeNotifier {
     double? longitude,
     String address = '',
     String shopName = '',
+    String contactPerson = '',
     String clientPhone = '',
     String notes = '',
     double? accuracy,
@@ -262,6 +281,7 @@ class AttendanceProvider extends ChangeNotifier {
         'longitude': longitude,
         'address': address,
         'shop_name': shopName,
+        'contact_person': contactPerson,
         'client_phone': clientPhone,
         'notes': notes,
         if (accuracy != null) 'accuracy': accuracy,
@@ -291,6 +311,7 @@ class AttendanceProvider extends ChangeNotifier {
     double? longitude,
     String address = '',
     String shopName = '',
+    String contactPerson = '',
     String clientPhone = '',
     String notes = '',
   }) async {
@@ -304,6 +325,7 @@ class AttendanceProvider extends ChangeNotifier {
         'longitude': longitude,
         'address': address,
         'shop_name': shopName,
+        'contact_person': contactPerson,
         'client_phone': clientPhone,
         'notes': notes,
       });
@@ -397,6 +419,44 @@ class AttendanceProvider extends ChangeNotifier {
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  Future<List<AttendanceModel>> fetchEmployeeRecords({
+    required String userId,
+    String? date,
+    String? dateFrom,
+    String? dateTo,
+  }) async {
+    try {
+      final params = <String>['user_id=${Uri.encodeQueryComponent(userId)}'];
+      if (dateFrom != null && dateFrom.isNotEmpty) {
+        params.add('date_from=${Uri.encodeQueryComponent(dateFrom)}');
+      }
+      if (dateTo != null && dateTo.isNotEmpty) {
+        params.add('date_to=${Uri.encodeQueryComponent(dateTo)}');
+      }
+      if ((dateFrom == null || dateFrom.isEmpty) &&
+          (dateTo == null || dateTo.isEmpty) &&
+          date != null &&
+          date.isNotEmpty) {
+        params.add('date=${Uri.encodeQueryComponent(date)}');
+      }
+      final res = await ApiClient.get('/accounts/attendance/records/?${params.join('&')}');
+      if (res is Map && res['records'] is List) {
+        final list = (res['records'] as List)
+            .map((r) => AttendanceModel.fromJson(r as Map<String, dynamic>))
+            .toList();
+        list.sort((a, b) {
+          final ta = a.checkInTime ?? DateTime.tryParse(a.date) ?? DateTime(2000);
+          final tb = b.checkInTime ?? DateTime.tryParse(b.date) ?? DateTime(2000);
+          return ta.compareTo(tb);
+        });
+        return list;
+      }
+      return [];
+    } catch (_) {
+      return [];
     }
   }
 }

@@ -440,7 +440,7 @@ class FieldShopSerializer(serializers.ModelSerializer):
     class Meta:
         model = FieldShop
         fields = [
-            'id', 'shop_name', 'client_phone', 'address', 'notes',
+            'id', 'shop_name', 'contact_person', 'client_phone', 'address', 'notes',
             'latitude', 'longitude', 'visit_count', 'last_visited_at',
             'created_by', 'created_by_name',
             'converted_lead', 'converted_customer', 'crm_status',

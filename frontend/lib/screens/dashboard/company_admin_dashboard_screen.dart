@@ -21,6 +21,7 @@ import '../../routes/app_routes.dart';
 import '../companies/edit_company_dialog.dart';
 import '../companies/renewal_request_dialog.dart';
 import '../attendance/attendance_screen.dart';
+import '../attendance/employee_attendance_detail_screen.dart';
 import '../employees/employee_management_screen.dart';
 import '../leads/import_wizard_dialog.dart';
 import '../quotations/quotation_form_dialog.dart';
@@ -1328,9 +1329,32 @@ class _CompanyAdminDashboardScreenState
     final int absentCount = (summary['absent_count'] as num?)?.toInt() ??
         (totalStaff - presentCount - lateCount).clamp(0, totalStaff);
 
-    final filtered = records.where((r) {
-      final st = r.status.toUpperCase();
-      if (_attendanceFilter == 'PRESENT') return st == 'PRESENT';
+    // Group multi-punch sessions by employee so each employee appears once on the dashboard
+    final Map<String, List<AttendanceModel>> byEmployee = {};
+    for (final r in records) {
+      final key = r.userId.isNotEmpty ? r.userId : r.userName;
+      byEmployee.putIfAbsent(key, () => []).add(r);
+    }
+    final List<List<AttendanceModel>> groupedEmployees = byEmployee.values.map((list) {
+      final sorted = List<AttendanceModel>.from(list);
+      sorted.sort((a, b) {
+        final ta = a.checkInTime ?? DateTime(2000);
+        final tb = b.checkInTime ?? DateTime(2000);
+        return ta.compareTo(tb);
+      });
+      return sorted;
+    }).toList();
+
+    String groupStatus(List<AttendanceModel> sessions) {
+      if (sessions.any((s) => s.status.toUpperCase() == 'OUT_OF_FENCE')) return 'OUT_OF_FENCE';
+      if (sessions.any((s) => s.status.toUpperCase() == 'LATE')) return 'LATE';
+      if (sessions.any((s) => s.status.toUpperCase() == 'PRESENT')) return 'PRESENT';
+      return sessions.last.status.toUpperCase();
+    }
+
+    final filtered = groupedEmployees.where((sessions) {
+      final st = groupStatus(sessions);
+      if (_attendanceFilter == 'PRESENT') return st == 'PRESENT' || st == 'LATE';
       if (_attendanceFilter == 'LATE') return st == 'LATE';
       if (_attendanceFilter == 'ABSENT') return st == 'ABSENT' || st == 'ON_LEAVE';
       return true;
@@ -1458,7 +1482,7 @@ class _CompanyAdminDashboardScreenState
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  _buildAttFilterChip('ALL', 'All (${records.length})'),
+                  _buildAttFilterChip('ALL', 'All (${groupedEmployees.length})'),
                   _buildAttFilterChip('PRESENT', 'Present ($presentCount)'),
                   _buildAttFilterChip('LATE', 'Late ($lateCount)'),
                   _buildAttFilterChip('ABSENT', 'Absent ($absentCount)'),
@@ -1494,9 +1518,10 @@ class _CompanyAdminDashboardScreenState
 
           Builder(
             builder: (_) {
-              final visibleRecords = _attendanceSearchQuery.isEmpty
+              final visibleGroups = _attendanceSearchQuery.isEmpty
                   ? filtered
-                  : filtered.where((r) {
+                  : filtered.where((sessions) {
+                      final r = sessions.first;
                       return r.userName.toLowerCase().contains(_attendanceSearchQuery) ||
                           r.userEmail.toLowerCase().contains(_attendanceSearchQuery) ||
                           r.matchedBranchName.toLowerCase().contains(_attendanceSearchQuery);
@@ -1508,7 +1533,7 @@ class _CompanyAdminDashboardScreenState
                   child: Center(child: CircularProgressIndicator()),
                 );
               }
-              if (visibleRecords.isEmpty) {
+              if (visibleGroups.isEmpty) {
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 18),
                   child: Center(
@@ -1525,13 +1550,13 @@ class _CompanyAdminDashboardScreenState
                 child: GridView.builder(
                   shrinkWrap: true,
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 280,
-                    mainAxisExtent: 86,
+                    maxCrossAxisExtent: 290,
+                    mainAxisExtent: 96,
                     crossAxisSpacing: 8,
                     mainAxisSpacing: 8,
                   ),
-                  itemCount: visibleRecords.length,
-                  itemBuilder: (ctx, i) => _buildAttendanceTile(visibleRecords[i]),
+                  itemCount: visibleGroups.length,
+                  itemBuilder: (ctx, i) => _buildAttendanceTile(visibleGroups[i]),
                 ),
               );
             },
@@ -1569,8 +1594,18 @@ class _CompanyAdminDashboardScreenState
     );
   }
 
-  Widget _buildAttendanceTile(AttendanceModel rec) {
-    final st = rec.status.toUpperCase();
+  Widget _buildAttendanceTile(List<AttendanceModel> sessions) {
+    final first = sessions.first;
+    final last = sessions.last;
+    String st = last.status.toUpperCase();
+    if (sessions.any((s) => s.status.toUpperCase() == 'OUT_OF_FENCE')) {
+      st = 'OUT_OF_FENCE';
+    } else if (sessions.any((s) => s.status.toUpperCase() == 'LATE')) {
+      st = 'LATE';
+    } else if (sessions.any((s) => s.status.toUpperCase() == 'PRESENT')) {
+      st = 'PRESENT';
+    }
+
     final Color statusColor;
     final Color statusBg;
     if (st == 'PRESENT') {
@@ -1584,8 +1619,10 @@ class _CompanyAdminDashboardScreenState
       statusBg = const Color(0xFFFEF2F2);
     }
 
-    final checkInStr = rec.checkInTime != null
-        ? DateFormat('hh:mm a').format(rec.checkInTime!.toLocal())
+    final punchCount = sessions.where((s) => s.checkInTime != null).length;
+    final totalHours = sessions.fold<double>(0.0, (sum, r) => sum + r.workingHours);
+    final checkInStr = first.checkInTime != null
+        ? DateFormat('hh:mm a').format(first.checkInTime!.toLocal())
         : 'Not checked in';
 
     return InkWell(
@@ -1593,7 +1630,7 @@ class _CompanyAdminDashboardScreenState
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => const AttendanceScreen(initialTabIndex: 1),
+            builder: (_) => EmployeeAttendanceDetailScreen(sessions: sessions),
           ),
         );
       },
@@ -1611,7 +1648,7 @@ class _CompanyAdminDashboardScreenState
               radius: 16,
               backgroundColor: statusColor,
               child: Text(
-                rec.userName.isNotEmpty ? rec.userName[0].toUpperCase() : 'E',
+                first.userName.isNotEmpty ? first.userName[0].toUpperCase() : 'E',
                 style: GoogleFonts.inter(
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
@@ -1628,7 +1665,7 @@ class _CompanyAdminDashboardScreenState
                     children: [
                       Expanded(
                         child: Text(
-                          rec.userName.isNotEmpty ? rec.userName : 'Employee',
+                          first.userName.isNotEmpty ? first.userName : 'Employee',
                           style: GoogleFonts.inter(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
@@ -1657,20 +1694,49 @@ class _CompanyAdminDashboardScreenState
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    'In: $checkInStr · ${rec.workingHours.toStringAsFixed(1)}h',
+                    'In: $checkInStr · ${totalHours.toStringAsFixed(1)}h',
                     style: GoogleFonts.inter(
                         fontSize: 11, color: const Color(0xFF64748B)),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  if (rec.matchedBranchName.isNotEmpty)
-                    Text(
-                      rec.matchedBranchName,
-                      style: GoogleFonts.inter(
-                          fontSize: 10, color: const Color(0xFF94A3B8)),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                        decoration: BoxDecoration(
+                          color: punchCount > 0 ? const Color(0xFFEFF6FF) : const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(
+                            color: punchCount > 0 ? const Color(0xFFBFDBFE) : const Color(0xFFCBD5E1),
+                          ),
+                        ),
+                        child: Text(
+                          punchCount == 0
+                              ? '0 Punches'
+                              : '$punchCount ${punchCount == 1 ? 'Punch' : 'Punches'}',
+                          style: GoogleFonts.inter(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: punchCount > 0 ? const Color(0xFF1D4ED8) : const Color(0xFF64748B),
+                          ),
+                        ),
+                      ),
+                      if (first.matchedBranchName.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            first.matchedBranchName,
+                            style: GoogleFonts.inter(
+                                fontSize: 10, color: const Color(0xFF94A3B8)),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ],
               ),
             ),

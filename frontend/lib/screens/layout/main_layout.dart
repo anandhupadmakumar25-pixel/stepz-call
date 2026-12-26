@@ -25,6 +25,8 @@ import '../branches/branch_management_screen.dart';
 import '../tasks/calling_tasks_screen.dart';
 import '../employees/employee_management_screen.dart';
 import '../attendance/attendance_screen.dart';
+import '../attendance/client_visits_screen.dart';
+import '../admin/data_cleanup_screen.dart';
 import '../companies/company_directory_screen.dart';
 import '../admin/plan_management_screen.dart';
 import '../admin/platform_billing_screen.dart';
@@ -393,6 +395,25 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
         );
       }
 
+      // Client Visits (Field Staff & Admins/Managers)
+      if (user.hasMenuPermission('attendance') &&
+          (user.isSuperAdmin ||
+              user.isCompanyAdmin ||
+              user.isManager ||
+              user.hasAnyPermission(['attendance.view_team', 'attendance.view_team_board', 'attendance.field_visit']) ||
+              attP.isFieldStaff)) {
+        navItems.add(
+          _NavItem(
+            section: 'HR & ORGANIZATION',
+            title: 'Client Visits',
+            icon: Icons.location_city_outlined,
+            activeIcon: Icons.location_city_rounded,
+            routeKey: 'client_visits',
+            screen: const ClientVisitsScreen(),
+          ),
+        );
+      }
+
       // Leave, Holidays & Payroll
       if (user.hasMenuPermission('leave') || user.hasMenuPermission('payroll')) {
         final delegated = user.isDelegatedFor('attendance_leave') || user.isDelegatedFor('payroll');
@@ -575,6 +596,22 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
             badgeColor: delegated ? const Color(0xFF7C3AED) : null,
             routeKey: 'branches',
             screen: const BranchManagementScreen(),
+          ),
+        );
+      }
+
+      // Data Cleanup & Permanent Delete (Company Admin / Super Admin only)
+      if (user.isSuperAdmin || user.isCompanyAdmin) {
+        navItems.add(
+          _NavItem(
+            section: 'SETTINGS',
+            title: 'Data Cleanup',
+            icon: Icons.delete_sweep_outlined,
+            activeIcon: Icons.delete_sweep_rounded,
+            badge: 'Admin',
+            badgeColor: const Color(0xFFDC2626),
+            routeKey: 'data_cleanup',
+            screen: const DataCleanupScreen(),
           ),
         );
       }

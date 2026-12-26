@@ -43,6 +43,7 @@ class FieldShopVisitLog {
 class FieldShopModel {
   final String id;
   final String shopName;
+  final String contactPerson;
   final String clientPhone;
   final String address;
   final String notes;
@@ -59,6 +60,7 @@ class FieldShopModel {
   FieldShopModel({
     required this.id,
     required this.shopName,
+    this.contactPerson = '',
     this.clientPhone = '',
     this.address = '',
     this.notes = '',
@@ -94,6 +96,7 @@ class FieldShopModel {
     return FieldShopModel(
       id: json['id']?.toString() ?? '',
       shopName: json['shop_name']?.toString() ?? '',
+      contactPerson: json['contact_person']?.toString() ?? '',
       clientPhone: json['client_phone']?.toString() ?? '',
       address: json['address']?.toString() ?? '',
       notes: json['notes']?.toString() ?? '',
