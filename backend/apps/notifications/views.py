@@ -52,6 +52,28 @@ class NotificationMarkUnreadView(views.APIView):
         return Response({"success": True})
 
 
+class NotificationDeleteView(views.APIView):
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, pk):
+        deleted, _ = Notification.objects.filter(id=pk, user=request.user).delete()
+        if not deleted:
+            return Response({"error": "Notification not found"}, status=status.HTTP_404_NOT_FOUND)
+        return Response({"success": True})
+
+
+class NotificationClearReadView(views.APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        deleted, _ = Notification.objects.filter(user=request.user, is_read=True).delete()
+        return Response({"success": True, "deleted_count": deleted})
+
+    def delete(self, request):
+        deleted, _ = Notification.objects.filter(user=request.user, is_read=True).delete()
+        return Response({"success": True, "deleted_count": deleted})
+
+
 class PushTokenRegisterView(views.APIView):
     permission_classes = [IsAuthenticated]
 

@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../core/widgets/date_range_filter_bar.dart';
 import '../../models/attendance_model.dart';
 import '../../providers/attendance_provider.dart';
 import '../../providers/auth_provider.dart';
@@ -21,6 +22,8 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
   String _searchQuery = '';
   String _statusFilter = 'ALL'; // ALL, VISITED, LEAD, CUSTOMER
   String _selectedEmployeeId = 'ALL';
+  String? _dateFrom;
+  String? _dateTo;
   bool _isLoading = false;
 
   @override
@@ -44,6 +47,8 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
     setState(() => _isLoading = true);
     await context.read<AttendanceProvider>().fetchFieldShops(
           employeeId: _selectedEmployeeId,
+          startDate: _dateFrom,
+          endDate: _dateTo,
         );
     if (mounted) setState(() => _isLoading = false);
   }
@@ -681,6 +686,10 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
     final allShops = attP.fieldShops;
 
     final totalCount = allShops.length;
+    final totalVisitsCount = allShops.fold<int>(
+      0,
+      (sum, s) => sum + (s.visitHistory.isNotEmpty ? s.visitHistory.length : s.visitCount),
+    );
     final newCount = allShops.where((s) => s.crmStatus == 'VISITED').length;
     final leadCount = allShops.where((s) => s.crmStatus == 'LEAD').length;
     final customerCount =
@@ -702,6 +711,29 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
 
     return Column(
       children: [
+        // Consistent App-Wide Date Range Filter Bar
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: DateRangeFilterBar(
+            initialPreset: DatePreset.allTime,
+            allTimeLast: true,
+            onChanged: (dateFrom, dateTo) {
+              setState(() {
+                _dateFrom = dateFrom;
+                _dateTo = dateTo;
+              });
+              _loadShops();
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+
         // Compact KPI Strip
         Container(
           decoration: BoxDecoration(
@@ -716,6 +748,12 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
                       Expanded(
                         child: _buildStatItem('Total Clients', '$totalCount',
                             Icons.location_city_rounded, const Color(0xFF2563EB)),
+                      ),
+                      const VerticalDivider(
+                          width: 1, thickness: 1, color: Color(0xFFE2E8F0)),
+                      Expanded(
+                        child: _buildStatItem('Total Client Visits', '$totalVisitsCount',
+                            Icons.how_to_reg_rounded, const Color(0xFF0284C7)),
                       ),
                       const VerticalDivider(
                           width: 1, thickness: 1, color: Color(0xFFE2E8F0)),
@@ -762,10 +800,10 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
                               color: Color(0xFFE2E8F0)),
                           Expanded(
                             child: _buildStatItem(
-                                'New',
-                                '$newCount',
-                                Icons.fiber_new_rounded,
-                                const Color(0xFFD97706)),
+                                'Total Visits',
+                                '$totalVisitsCount',
+                                Icons.how_to_reg_rounded,
+                                const Color(0xFF0284C7)),
                           ),
                         ],
                       ),
@@ -775,6 +813,17 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
                     IntrinsicHeight(
                       child: Row(
                         children: [
+                          Expanded(
+                            child: _buildStatItem(
+                                'New',
+                                '$newCount',
+                                Icons.fiber_new_rounded,
+                                const Color(0xFFD97706)),
+                          ),
+                          const VerticalDivider(
+                              width: 1,
+                              thickness: 1,
+                              color: Color(0xFFE2E8F0)),
                           Expanded(
                             child: _buildStatItem(
                                 'Leads',
@@ -1385,14 +1434,33 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          '${shop.visitCount} ${shop.visitCount == 1 ? 'visit' : 'visits'}',
-                          style: GoogleFonts.robotoMono(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFF0F172A),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE0F2FE),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                                color: const Color(0xFF7DD3FC)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.repeat_rounded,
+                                  size: 12, color: Color(0xFF0369A1)),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${shop.visitHistory.isNotEmpty ? shop.visitHistory.length : shop.visitCount} ${(shop.visitHistory.isNotEmpty ? shop.visitHistory.length : shop.visitCount) == 1 ? 'Visit' : 'Visits'}',
+                                style: GoogleFonts.robotoMono(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF0369A1),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
+                        const SizedBox(height: 3),
                         Text(
                           lastVisitedStr,
                           style: GoogleFonts.inter(
@@ -1459,8 +1527,24 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
                             color: const Color(0xFF2563EB),
                           ),
                         ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 1.5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE0F2FE),
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          '${shop.visitHistory.isNotEmpty ? shop.visitHistory.length : shop.visitCount} ${(shop.visitHistory.isNotEmpty ? shop.visitHistory.length : shop.visitCount) == 1 ? 'Visit' : 'Visits'}',
+                          style: GoogleFonts.robotoMono(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: const Color(0xFF0369A1),
+                          ),
+                        ),
+                      ),
                       Text(
-                        '${shop.visitCount} ${shop.visitCount == 1 ? 'visit' : 'visits'} • $lastVisitedStr',
+                        lastVisitedStr,
                         style: GoogleFonts.inter(
                           fontSize: 11,
                           color: const Color(0xFF64748B),

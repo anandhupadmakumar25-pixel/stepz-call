@@ -69,6 +69,8 @@ class AttendanceProvider extends ChangeNotifier {
     String search = '',
     String status = 'ALL',
     String employeeId = 'ALL',
+    String? startDate,
+    String? endDate,
     bool forAutocomplete = false,
   }) async {
     try {
@@ -80,8 +82,16 @@ class AttendanceProvider extends ChangeNotifier {
       }
       if (forAutocomplete) {
         params.add('scope=all');
-      } else if (employeeId.isNotEmpty && employeeId != 'ALL') {
-        params.add('employee_id=${Uri.encodeQueryComponent(employeeId)}');
+      } else {
+        if (employeeId.isNotEmpty && employeeId != 'ALL') {
+          params.add('employee_id=${Uri.encodeQueryComponent(employeeId)}');
+        }
+        if (startDate != null && startDate.isNotEmpty) {
+          params.add('start_date=${Uri.encodeQueryComponent(startDate)}');
+        }
+        if (endDate != null && endDate.isNotEmpty) {
+          params.add('end_date=${Uri.encodeQueryComponent(endDate)}');
+        }
       }
       final query = params.isNotEmpty ? '?${params.join('&')}' : '';
       final res = await ApiClient.get('/accounts/attendance/field-shops/$query');
@@ -265,6 +275,7 @@ class AttendanceProvider extends ChangeNotifier {
     double? longitude,
     String address = '',
     String shopName = '',
+    String fieldShopId = '',
     String contactPerson = '',
     String clientPhone = '',
     String notes = '',
@@ -281,6 +292,7 @@ class AttendanceProvider extends ChangeNotifier {
         'longitude': longitude,
         'address': address,
         'shop_name': shopName,
+        if (fieldShopId.isNotEmpty) 'field_shop_id': fieldShopId,
         'contact_person': contactPerson,
         'client_phone': clientPhone,
         'notes': notes,

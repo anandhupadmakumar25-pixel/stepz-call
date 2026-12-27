@@ -35,7 +35,10 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
   final _emailCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
-  final _targetCtrl = TextEditingController(text: '50');
+  final _targetCtrl = TextEditingController(text: '0');
+  String _callTargetPeriod = 'DAILY';
+  final _visitTargetCtrl = TextEditingController(text: '0');
+  String _visitTargetPeriod = 'DAILY';
   final _graceCtrl = TextEditingController(text: '15');
   DateTime _joiningDate = DateTime.now();
   TimeOfDay _shiftStartTime = const TimeOfDay(hour: 9, minute: 0);
@@ -94,7 +97,10 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
       _lastNameCtrl.text = (emp['last_name'] ?? '').toString();
       _emailCtrl.text = (emp['email'] ?? '').toString();
       _phoneCtrl.text = (emp['phone'] ?? '').toString();
-      _targetCtrl.text = (profile['daily_call_target'] ?? emp['daily_call_target'] ?? 50).toString();
+      _targetCtrl.text = (profile['daily_call_target'] ?? emp['daily_call_target'] ?? 0).toString();
+      _callTargetPeriod = (profile['call_target_period'] ?? emp['call_target_period'] ?? 'DAILY').toString();
+      _visitTargetCtrl.text = (profile['visit_target'] ?? emp['visit_target'] ?? 0).toString();
+      _visitTargetPeriod = (profile['visit_target_period'] ?? emp['visit_target_period'] ?? 'DAILY').toString();
       _graceCtrl.text = (profile['grace_period_minutes'] ?? 15).toString();
       _status = (profile['status'] ?? 'ACTIVE').toString();
       _selectedBranchId = emp['branch_id']?.toString() ?? emp['branch']?.toString();
@@ -141,6 +147,7 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
     _phoneCtrl.dispose();
     _passwordCtrl.dispose();
     _targetCtrl.dispose();
+    _visitTargetCtrl.dispose();
     _graceCtrl.dispose();
     _basicSalaryCtrl.dispose();
     _hraCtrl.dispose();
@@ -210,7 +217,10 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
         'department_id': _selectedDepartmentId,
         'allowed_branches': _selectedAllowedBranches,
         'custom_role_ids': _selectedRoleIds,
-        'daily_call_target': int.tryParse(_targetCtrl.text) ?? 50,
+        'daily_call_target': int.tryParse(_targetCtrl.text) ?? 0,
+        'call_target_period': _callTargetPeriod,
+        'visit_target': int.tryParse(_visitTargetCtrl.text) ?? 0,
+        'visit_target_period': _visitTargetPeriod,
         'joining_date': DateFormat('yyyy-MM-dd').format(_joiningDate),
         'shift_start_time': _formatTimeForApi(_shiftStartTime),
         'shift_end_time': _formatTimeForApi(_shiftEndTime),
@@ -231,7 +241,10 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
         'department_id': _selectedDepartmentId,
         'allowed_branches': _selectedAllowedBranches,
         'custom_role_ids': _selectedRoleIds,
-        'daily_call_target': int.tryParse(_targetCtrl.text) ?? 50,
+        'daily_call_target': int.tryParse(_targetCtrl.text) ?? 0,
+        'call_target_period': _callTargetPeriod,
+        'visit_target': int.tryParse(_visitTargetCtrl.text) ?? 0,
+        'visit_target_period': _visitTargetPeriod,
         'joining_date': DateFormat('yyyy-MM-dd').format(_joiningDate),
         'shift_start_time': _formatTimeForApi(_shiftStartTime),
         'shift_end_time': _formatTimeForApi(_shiftEndTime),
@@ -1342,11 +1355,182 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
             ),
           ],
           const SizedBox(height: 12),
-          GlassTextField(
-            label: 'Daily Call Target',
-            hintText: '50',
-            controller: _targetCtrl,
-            keyboardType: TextInputType.number,
+          Builder(
+            builder: (context) {
+              final allRoles = context.watch<RoleProvider>().roles;
+              final selectedRoleObjs = allRoles
+                  .where((r) => _selectedRoleIds.contains(r.id))
+                  .toList();
+              final selectedPerms = <String>{
+                for (final r in selectedRoleObjs) ...r.permissions,
+              };
+              final isFieldMode = (chosenDept != null && !chosenDept.isGeofenceMode) ||
+                  selectedPerms.contains('attendance.field_visit');
+              final isCallingRole = selectedPerms.isEmpty ||
+                  selectedPerms.any((p) => p.startsWith('calls.') || p.startsWith('leads.')) ||
+                  (int.tryParse(_targetCtrl.text) ?? 0) > 0;
+              final showVisitTarget = isFieldMode || (int.tryParse(_visitTargetCtrl.text) ?? 0) > 0;
+
+              Widget periodDropdown(String value, ValueChanged<String> onChanged) {
+                return Container(
+                  height: 46,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: const ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].contains(value)
+                          ? value
+                          : 'DAILY',
+                      isExpanded: true,
+                      dropdownColor: Colors.white,
+                      borderRadius: BorderRadius.circular(10),
+                      style: GoogleFonts.inter(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF0F172A),
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'DAILY', child: Text('Daily')),
+                        DropdownMenuItem(value: 'WEEKLY', child: Text('Weekly')),
+                        DropdownMenuItem(value: 'MONTHLY', child: Text('Monthly')),
+                        DropdownMenuItem(value: 'YEARLY', child: Text('Yearly')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) onChanged(v);
+                      },
+                    ),
+                  ),
+                );
+              }
+
+              return Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.track_changes_rounded,
+                            size: 16, color: Color(0xFF2563EB)),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Performance Targets (Optional)',
+                          style: GoogleFonts.inter(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF0F172A),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Set 0 to hide a target from this staff member\'s dashboard.',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        color: const Color(0xFF64748B),
+                      ),
+                    ),
+                    if (isCallingRole) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: GlassTextField(
+                              label: 'Call Target',
+                              hintText: '0 (Disabled)',
+                              controller: _targetCtrl,
+                              keyboardType: TextInputType.number,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 2,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Period',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF334155),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                periodDropdown(_callTargetPeriod, (v) {
+                                  setState(() => _callTargetPeriod = v);
+                                }),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (showVisitTarget) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: GlassTextField(
+                              label: 'Client Visit Target',
+                              hintText: '0 (Disabled)',
+                              controller: _visitTargetCtrl,
+                              keyboardType: TextInputType.number,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 2,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Period',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF334155),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                periodDropdown(_visitTargetPeriod, (v) {
+                                  setState(() => _visitTargetPeriod = v);
+                                }),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (!isCallingRole && !showVisitTarget) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'No calling or field-visit permissions selected — targets will be hidden on this staff\'s dashboard.',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          fontStyle: FontStyle.italic,
+                          color: const Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
           ),
           const SizedBox(height: 12),
           Row(

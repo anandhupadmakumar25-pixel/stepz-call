@@ -1,4 +1,5 @@
 import math
+from datetime import datetime
 from rest_framework import generics, status, views
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
@@ -181,7 +182,10 @@ class EmployeeListCreateView(views.APIView):
                 manager=manager,
                 department=department,
                 employee_code=data.get('employee_code', ''),
-                daily_call_target=data.get('daily_call_target', 50),
+                daily_call_target=data.get('daily_call_target', 0),
+                call_target_period=data.get('call_target_period', 'DAILY') or 'DAILY',
+                visit_target=data.get('visit_target', 0),
+                visit_target_period=data.get('visit_target_period', 'DAILY') or 'DAILY',
                 is_geofence_required=data.get('is_geofence_required', True),
                 joining_date=data.get('joining_date'),
                 shift_start_time=data.get('shift_start_time') or '09:00:00',
@@ -298,7 +302,13 @@ class EmployeeDetailView(views.APIView):
         if 'status' in request.data:
             profile.status = request.data['status']
         if 'daily_call_target' in request.data:
-            profile.daily_call_target = int(request.data['daily_call_target'])
+            profile.daily_call_target = max(0, int(request.data['daily_call_target'] or 0))
+        if 'call_target_period' in request.data and request.data['call_target_period'] in ('DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'):
+            profile.call_target_period = request.data['call_target_period']
+        if 'visit_target' in request.data:
+            profile.visit_target = max(0, int(request.data['visit_target'] or 0))
+        if 'visit_target_period' in request.data and request.data['visit_target_period'] in ('DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'):
+            profile.visit_target_period = request.data['visit_target_period']
         if 'department_id' in request.data:
             dept_id = request.data['department_id']
             profile.department = Department.objects.filter(id=dept_id, company=company).first() if dept_id else None
@@ -649,32 +659,55 @@ def _find_field_shop_by_phone(company, client_phone):
     return None
 
 
-def _upsert_field_shop(company, user, shop_name, client_phone='', address='', lat=None, lng=None, contact_person=''):
-    """Auto-save or update a visited client in the company's FieldShop directory (deduped by phone then name)."""
+FIELD_CLIENT_ALLOWED_RADIUS_METERS = 200.0
+
+
+def _upsert_field_shop(
+    company,
+    user,
+    shop_name,
+    client_phone='',
+    address='',
+    lat=None,
+    lng=None,
+    contact_person='',
+    increment_visit=True,
+    shop_id=None,
+):
+    """Auto-save or update a visited client in the company's FieldShop directory (deduped by id, phone, then name)."""
     clean_name = (shop_name or '').strip()
     clean_contact = (contact_person or '').strip()[:150]
     if not company or not clean_name:
         return None
     now = timezone.now()
-    existing = _find_field_shop_by_phone(company, client_phone)
+    existing = None
+    if shop_id:
+        existing = FieldShop.objects.filter(company=company, id=shop_id).first()
+    if not existing:
+        existing = _find_field_shop_by_phone(company, client_phone)
     if not existing:
         existing = FieldShop.objects.filter(company=company, shop_name__iexact=clean_name).first()
     if existing:
-        existing.visit_count = (existing.visit_count or 0) + 1
+        update_fields = ['last_visited_at']
         existing.last_visited_at = now
-        if clean_contact:
+        if increment_visit:
+            existing.visit_count = (existing.visit_count or 0) + 1
+            update_fields.append('visit_count')
+        if clean_contact and not existing.contact_person:
             existing.contact_person = clean_contact
-        if client_phone:
+            update_fields.append('contact_person')
+        if client_phone and not existing.client_phone:
             existing.client_phone = client_phone[:32]
-        if address:
+            update_fields.append('client_phone')
+        if address and not existing.address:
             existing.address = address[:500]
-        if lat is not None and lng is not None:
+            update_fields.append('address')
+        # Preserve original saved GPS coordinates; only populate if not saved yet
+        if (existing.latitude is None or existing.longitude is None) and lat is not None and lng is not None:
             existing.latitude = lat
             existing.longitude = lng
-        existing.save(update_fields=[
-            'visit_count', 'last_visited_at', 'contact_person',
-            'client_phone', 'address', 'latitude', 'longitude',
-        ])
+            update_fields.extend(['latitude', 'longitude'])
+        existing.save(update_fields=update_fields)
         return existing
     return FieldShop.objects.create(
         company=company,
@@ -749,6 +782,7 @@ class AttendanceCheckInView(views.APIView):
             if resolved_place:
                 address = resolved_place
         shop_name = (request.data.get('shop_name') or '').strip()[:200]
+        field_shop_id = (request.data.get('field_shop_id') or '').strip()
         contact_person = (request.data.get('contact_person') or '').strip()[:150]
         client_phone = (request.data.get('client_phone') or '').strip()[:32]
         notes = (request.data.get('notes') or '').strip()
@@ -830,9 +864,44 @@ class AttendanceCheckInView(views.APIView):
                 is_in_geofence = True
                 att_status = 'PRESENT'
         else:
-            # Field Staff mode: always valid check-in with dynamic GPS recording
+            # Field Staff mode: validate GPS distance if checking in to an existing saved client with coordinates
             is_in_geofence = True
             att_status = 'PRESENT'
+            if shop_name and lat is not None and lng is not None:
+                matched_shop = None
+                if field_shop_id:
+                    matched_shop = FieldShop.objects.filter(company=company, id=field_shop_id).first()
+                if not matched_shop:
+                    matched_shop = _find_field_shop_by_phone(company, client_phone)
+                if not matched_shop:
+                    matched_shop = FieldShop.objects.filter(company=company, shop_name__iexact=shop_name).first()
+                if matched_shop and matched_shop.latitude is not None and matched_shop.longitude is not None:
+                    client_dist = calculate_haversine_distance(
+                        lat, lng, matched_shop.latitude, matched_shop.longitude
+                    )
+                    min_distance = round(client_dist, 1)
+                    accuracy_buffer = min(max(gps_accuracy, 0.0), 30.0) if 0 < gps_accuracy <= 100.0 else 0.0
+                    effective_radius = FIELD_CLIENT_ALLOWED_RADIUS_METERS + accuracy_buffer
+                    if client_dist > effective_radius:
+                        dist_label = (
+                            f"{round(client_dist / 1000.0, 2)} km"
+                            if client_dist >= 1000
+                            else f"{int(round(client_dist))}m"
+                        )
+                        return Response(
+                            {
+                                "error": (
+                                    f"Location mismatch: You are {dist_label} away from saved client "
+                                    f"'{matched_shop.shop_name}' (allowed radius: {int(FIELD_CLIENT_ALLOWED_RADIUS_METERS)}m). "
+                                    "If this is a new client or different branch, please save it as a new client."
+                                ),
+                                "error_code": "CLIENT_LOCATION_MISMATCH",
+                                "distance_meters": min_distance,
+                                "allowed_radius": int(FIELD_CLIENT_ALLOWED_RADIUS_METERS),
+                                "shop_name": matched_shop.shop_name,
+                            },
+                            status=status.HTTP_403_FORBIDDEN,
+                        )
 
         now = timezone.now()
         # Lateness evaluation only on the first check-in of the day
@@ -870,6 +939,8 @@ class AttendanceCheckInView(views.APIView):
             _upsert_field_shop(
                 company, user, shop_name, client_phone, address, lat, lng,
                 contact_person=contact_person,
+                increment_visit=True,
+                shop_id=field_shop_id or None,
             )
 
         return Response(AttendanceRecordSerializer(att).data, status=status.HTTP_200_OK)
@@ -901,6 +972,7 @@ class AttendanceCheckOutView(views.APIView):
             if resolved_place:
                 address = resolved_place
         shop_name = (request.data.get('shop_name') or '').strip()[:200]
+        field_shop_id = (request.data.get('field_shop_id') or '').strip()
         contact_person = (request.data.get('contact_person') or '').strip()[:150]
         client_phone = (request.data.get('client_phone') or '').strip()[:32]
         notes = (request.data.get('notes') or '').strip()
@@ -932,6 +1004,7 @@ class AttendanceCheckOutView(views.APIView):
             _upsert_field_shop(
                 user.company, user, shop_name, client_phone, address, lat, lng,
                 contact_person=contact_person,
+                increment_visit=False,
             )
 
         return Response(AttendanceRecordSerializer(att).data, status=status.HTTP_200_OK)
@@ -1028,7 +1101,24 @@ class FieldShopListView(views.APIView):
         elif crm_status == 'VISITED':
             qs = qs.filter(converted_lead__isnull=True, converted_customer__isnull=True)
 
-        # Fetch attendance records once for visit history & per-employee scoping
+        # Optional date range filtering (start_date / end_date in YYYY-MM-DD)
+        start_date_param = (request.query_params.get('start_date') or '').strip()
+        end_date_param = (request.query_params.get('end_date') or '').strip()
+        start_date_obj = None
+        end_date_obj = None
+        if start_date_param:
+            try:
+                start_date_obj = datetime.strptime(start_date_param, '%Y-%m-%d').date()
+            except ValueError:
+                pass
+        if end_date_param:
+            try:
+                end_date_obj = datetime.strptime(end_date_param, '%Y-%m-%d').date()
+            except ValueError:
+                pass
+        has_date_filter = (start_date_obj is not None) or (end_date_obj is not None)
+
+        # Fetch attendance records once for visit history & per-employee / date scoping
         att_qs = (
             AttendanceRecord.objects.filter(company=company)
             .exclude(check_in_shop_name='', check_out_shop_name='')
@@ -1037,6 +1127,10 @@ class FieldShopListView(views.APIView):
         )
         if scoped_user_id is not None:
             att_qs = att_qs.filter(user_id=scoped_user_id)
+        if start_date_obj is not None:
+            att_qs = att_qs.filter(date__gte=start_date_obj)
+        if end_date_obj is not None:
+            att_qs = att_qs.filter(date__lte=end_date_obj)
 
         att_records = list(att_qs[:600])
         visited_shop_keys_for_scope = set()
@@ -1066,19 +1160,42 @@ class FieldShopListView(views.APIView):
         limit = 50 if search else 200
         shops = list(qs.order_by('-last_visited_at', 'shop_name')[:limit])
 
-        # Apply Option A per-employee filtering when scoped to a specific user
-        if scoped_user_id is not None:
-            scoped_uid_str = str(scoped_user_id)
+        def _in_date_range(dt_val):
+            if not dt_val:
+                return False
+            d = timezone.localtime(dt_val).date() if timezone.is_aware(dt_val) else dt_val.date()
+            if start_date_obj is not None and d < start_date_obj:
+                return False
+            if end_date_obj is not None and d > end_date_obj:
+                return False
+            return True
+
+        # Apply Option A per-employee filtering and/or date range filtering
+        if scoped_user_id is not None or has_date_filter:
+            scoped_uid_str = str(scoped_user_id) if scoped_user_id is not None else None
             filtered_shops = []
             for s in shops:
                 s_key = (s.shop_name or '').strip().lower()
-                if str(s.created_by_id or '') == scoped_uid_str or s_key in visited_shop_keys_for_scope:
-                    # Reflect only the scoped employee's visit count in the response
-                    scoped_hist = visit_history_map.get(s_key, [])
-                    if scoped_hist:
-                        s.visit_count = len(scoped_hist)
-                    filtered_shops.append(s)
+                hist = visit_history_map.get(s_key, [])
+                if scoped_uid_str is not None:
+                    matches_emp = (str(s.created_by_id or '') == scoped_uid_str) or (s_key in visited_shop_keys_for_scope)
+                    if not matches_emp:
+                        continue
+                if has_date_filter:
+                    # Include if visited in range, or manually added in range without check-in logs
+                    if not hist and not _in_date_range(s.last_visited_at or s.created_at):
+                        continue
+                if hist:
+                    s.visit_count = len(hist)
+                filtered_shops.append(s)
             shops = filtered_shops
+        else:
+            # Sync visit_count with actual visit sessions so repeat visits are never double-counted
+            for s in shops:
+                s_key = (s.shop_name or '').strip().lower()
+                hist = visit_history_map.get(s_key, [])
+                if hist:
+                    s.visit_count = len(hist)
 
         return Response(
             FieldShopSerializer(

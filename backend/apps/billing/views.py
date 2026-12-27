@@ -350,6 +350,19 @@ class QuotationDetailView(views.APIView):
             return Response({"error": "Unauthorized. You can only edit quotations created by you."}, status=status.HTTP_403_FORBIDDEN)
 
         data = request.data.copy()
+        new_status = str(data.get('status') or '').strip().upper()
+        if new_status and new_status != quote.status:
+            active_inv = Invoice.objects.filter(quotation=quote).exclude(payment_status='CANCELLED').first()
+            if active_inv and new_status != 'CONVERTED':
+                return Response(
+                    {
+                        "error": (
+                            f"Cannot change status: this quotation is linked to active bill "
+                            f"{active_inv.invoice_number}. Cancel that bill first to revert this quotation."
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         if data.get('template') and not data.get('template_snapshot'):
             _attach_template_snapshot(data, quote.company, 'QUOTATION')
         if 'items' in data or 'grand_total' in data:
@@ -471,9 +484,13 @@ class QuotationConvertToInvoiceView(views.APIView):
 
             existing_invoice = Invoice.objects.filter(quotation=quote).exclude(payment_status='CANCELLED').first()
             if quote.status == 'CONVERTED' or existing_invoice:
+                inv_ref = f" ({existing_invoice.invoice_number})" if existing_invoice else ""
                 return Response(
                     {
-                        "error": "Quotation has already been converted to an invoice.",
+                        "error": (
+                            f"Quotation has already been converted to active bill{inv_ref}. "
+                            "Cancel that bill first if you want to revert and convert again."
+                        ),
                         "invoice_id": str(existing_invoice.id) if existing_invoice else None,
                     },
                     status=status.HTTP_400_BAD_REQUEST,

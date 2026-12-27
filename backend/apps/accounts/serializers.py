@@ -293,7 +293,8 @@ class EmployeeProfileSerializer(serializers.ModelSerializer):
             'department', 'department_name', 'department_attendance_mode',
             'allowed_branches', 'allowed_branch_ids',
             'team', 'team_name', 'manager', 'manager_name',
-            'employee_code', 'daily_call_target', 'is_geofence_required',
+            'employee_code', 'daily_call_target', 'call_target_period',
+            'visit_target', 'visit_target_period', 'is_geofence_required',
             'shift_start_time', 'shift_end_time', 'grace_period_minutes', 'joining_date',
             'require_checkin_override', 'require_quotation_approval',
             'quotation_approver', 'quotation_approver_name',
@@ -323,7 +324,10 @@ class EmployeeListSerializer(serializers.ModelSerializer):
     custom_role_ids = serializers.SerializerMethodField()
     custom_role_names = serializers.SerializerMethodField()
     resolved_permissions = serializers.ReadOnlyField()
-    daily_call_target = serializers.IntegerField(source='employee_profile.daily_call_target', read_only=True, default=50)
+    daily_call_target = serializers.IntegerField(source='employee_profile.daily_call_target', read_only=True, default=0)
+    call_target_period = serializers.CharField(source='employee_profile.call_target_period', read_only=True, default='DAILY')
+    visit_target = serializers.IntegerField(source='employee_profile.visit_target', read_only=True, default=0)
+    visit_target_period = serializers.CharField(source='employee_profile.visit_target_period', read_only=True, default='DAILY')
 
     class Meta:
         model = User
@@ -332,7 +336,7 @@ class EmployeeListSerializer(serializers.ModelSerializer):
             'role', 'branch', 'branch_name', 'branch_code',
             'department_id', 'department_name', 'department_attendance_mode',
             'custom_role_ids', 'custom_role_names', 'resolved_permissions',
-            'daily_call_target',
+            'daily_call_target', 'call_target_period', 'visit_target', 'visit_target_period',
             'is_active', 'employee_profile',
             'assigned_leads_count', 'calls_today_count', 'today_attendance', 'created_at'
         ]
@@ -385,7 +389,18 @@ class EmployeeCreateSerializer(serializers.Serializer):
     team_id = serializers.UUIDField(required=False, allow_null=True)
     manager_id = serializers.UUIDField(required=False, allow_null=True)
     employee_code = serializers.CharField(max_length=64, required=False, allow_blank=True)
-    daily_call_target = serializers.IntegerField(default=50, min_value=1)
+    daily_call_target = serializers.IntegerField(required=False, default=0, min_value=0)
+    call_target_period = serializers.ChoiceField(
+        choices=[('DAILY', 'Daily'), ('WEEKLY', 'Weekly'), ('MONTHLY', 'Monthly'), ('YEARLY', 'Yearly')],
+        required=False,
+        default='DAILY',
+    )
+    visit_target = serializers.IntegerField(required=False, default=0, min_value=0)
+    visit_target_period = serializers.ChoiceField(
+        choices=[('DAILY', 'Daily'), ('WEEKLY', 'Weekly'), ('MONTHLY', 'Monthly'), ('YEARLY', 'Yearly')],
+        required=False,
+        default='DAILY',
+    )
     is_geofence_required = serializers.BooleanField(required=False, default=True)
     joining_date = serializers.DateField(required=False, allow_null=True)
     shift_start_time = serializers.TimeField(required=False, allow_null=True)

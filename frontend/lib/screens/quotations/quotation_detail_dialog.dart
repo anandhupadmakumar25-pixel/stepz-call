@@ -882,6 +882,28 @@ class _QuotationDetailDialogState extends State<QuotationDetailDialog> {
       fg = const Color(0xFF059669);
     }
 
+    if (status == 'CONVERTED') {
+      return Tooltip(
+        message: 'Linked to an invoice — cancel that bill to revert this quotation',
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: fg.withValues(alpha: 0.25)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.lock_outline_rounded, size: 11, color: fg),
+              const SizedBox(width: 4),
+              Text('CONVERTED', style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w800, color: fg)),
+            ],
+          ),
+        ),
+      );
+    }
+
     return PopupMenuButton<String>(
       tooltip: 'Change quotation status',
       padding: EdgeInsets.zero,
@@ -905,7 +927,6 @@ class _QuotationDetailDialogState extends State<QuotationDetailDialog> {
         PopupMenuItem(value: 'DRAFT', child: Text('Draft')),
         PopupMenuItem(value: 'REVIEWED', child: Text('Reviewed')),
         PopupMenuItem(value: 'SENT', child: Text('Sent')),
-        PopupMenuItem(value: 'CONVERTED', child: Text('Converted')),
       ],
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

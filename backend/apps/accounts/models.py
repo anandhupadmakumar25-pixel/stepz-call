@@ -440,8 +440,18 @@ class EmployeeProfile(TimeStampedModel):
         on_delete=models.SET_NULL,
         related_name='managed_employees'
     )
+    TARGET_PERIOD_CHOICES = [
+        ('DAILY', 'Daily'),
+        ('WEEKLY', 'Weekly'),
+        ('MONTHLY', 'Monthly'),
+        ('YEARLY', 'Yearly'),
+    ]
+
     employee_code = models.CharField(max_length=64, blank=True)
-    daily_call_target = models.PositiveIntegerField(default=50)
+    daily_call_target = models.PositiveIntegerField(default=0)
+    call_target_period = models.CharField(max_length=16, choices=TARGET_PERIOD_CHOICES, default='DAILY')
+    visit_target = models.PositiveIntegerField(default=0)
+    visit_target_period = models.CharField(max_length=16, choices=TARGET_PERIOD_CHOICES, default='DAILY')
     is_geofence_required = models.BooleanField(default=True)
     shift_start_time = models.TimeField(null=True, blank=True, default='09:00:00')
     shift_end_time = models.TimeField(null=True, blank=True, default='18:00:00')

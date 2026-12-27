@@ -112,26 +112,58 @@ class _NotificationDrawerState extends State<NotificationDrawer> {
                     ),
                   ),
 
-                  // All / Unread Filter Tabs
+                  // All / Unread Filter Tabs + Quick Clear Read
                   Padding(
                     padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                    child: Row(
+                    child: Column(
                       children: [
-                        Expanded(
-                          child: _FilterTab(
-                            label: 'All (${notifProvider.notifications.length})',
-                            selected: !_unreadOnly,
-                            onTap: () => setState(() => _unreadOnly = false),
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _FilterTab(
+                                label: 'All (${notifProvider.notifications.length})',
+                                selected: !_unreadOnly,
+                                onTap: () => setState(() => _unreadOnly = false),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _FilterTab(
+                                label: 'Unread (${notifProvider.unreadCount})',
+                                selected: _unreadOnly,
+                                onTap: () => setState(() => _unreadOnly = true),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _FilterTab(
-                            label: 'Unread (${notifProvider.unreadCount})',
-                            selected: _unreadOnly,
-                            onTap: () => setState(() => _unreadOnly = true),
+                        if (notifProvider.readCount > 0 && !_unreadOnly) ...[
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: InkWell(
+                              onTap: notifProvider.clearReadNotifications,
+                              borderRadius: BorderRadius.circular(6),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.delete_sweep_outlined, size: 14, color: Color(0xFFDC2626)),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Clear read (${notifProvider.readCount})',
+                                      style: GoogleFonts.inter(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: const Color(0xFFDC2626),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -271,26 +303,47 @@ class _NotificationDrawerState extends State<NotificationDrawer> {
                                                         color: accent,
                                                       ),
                                                     ),
-                                                    InkWell(
-                                                      onTap: () {
-                                                        if (item.isRead) {
-                                                          notifProvider.markAsUnread(item.id);
-                                                        } else {
-                                                          notifProvider.markAsRead(item.id);
-                                                        }
-                                                      },
-                                                      borderRadius: BorderRadius.circular(4),
-                                                      child: Padding(
-                                                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                                                        child: Text(
-                                                          item.isRead ? 'Mark unread' : 'Mark read',
-                                                          style: GoogleFonts.inter(
-                                                            fontSize: 10,
-                                                            fontWeight: FontWeight.w600,
-                                                            color: const Color(0xFF475569),
+                                                    Row(
+                                                      mainAxisSize: MainAxisSize.min,
+                                                      children: [
+                                                        InkWell(
+                                                          onTap: () {
+                                                            if (item.isRead) {
+                                                              notifProvider.markAsUnread(item.id);
+                                                            } else {
+                                                              notifProvider.markAsRead(item.id);
+                                                            }
+                                                          },
+                                                          borderRadius: BorderRadius.circular(4),
+                                                          child: Padding(
+                                                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                                            child: Text(
+                                                              item.isRead ? 'Mark unread' : 'Mark read',
+                                                              style: GoogleFonts.inter(
+                                                                fontSize: 10,
+                                                                fontWeight: FontWeight.w600,
+                                                                color: const Color(0xFF475569),
+                                                              ),
+                                                            ),
                                                           ),
                                                         ),
-                                                      ),
+                                                        const SizedBox(width: 6),
+                                                        Tooltip(
+                                                          message: 'Delete notification',
+                                                          child: InkWell(
+                                                            onTap: () => notifProvider.deleteNotification(item.id),
+                                                            borderRadius: BorderRadius.circular(4),
+                                                            child: const Padding(
+                                                              padding: EdgeInsets.all(3),
+                                                              child: Icon(
+                                                                Icons.delete_outline_rounded,
+                                                                size: 14,
+                                                                color: Color(0xFF94A3B8),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ],
                                                     ),
                                                   ],
                                                 ),

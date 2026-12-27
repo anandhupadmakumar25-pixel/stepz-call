@@ -58,6 +58,7 @@ class NotificationProvider extends ChangeNotifier {
   List<NotificationItem> get unreadNotifications =>
       _notifications.where((n) => !n.isRead).toList();
   int get unreadCount => _unreadCount;
+  int get readCount => _notifications.where((n) => n.isRead).length;
   bool get isLoading => _isLoading;
 
   Future<void> fetchNotifications() async {
@@ -110,5 +111,31 @@ class NotificationProvider extends ChangeNotifier {
       _notifications = _notifications.map((n) => n.copyWith(isRead: true)).toList();
       notifyListeners();
     } catch (_) {}
+  }
+
+  Future<void> deleteNotification(String id) async {
+    final idx = _notifications.indexWhere((n) => n.id == id);
+    if (idx != -1) {
+      final removed = _notifications.removeAt(idx);
+      if (!removed.isRead && _unreadCount > 0) {
+        _unreadCount--;
+      }
+      notifyListeners();
+    }
+    try {
+      await ApiClient.delete('/notifications/$id/');
+    } catch (_) {
+      await fetchNotifications();
+    }
+  }
+
+  Future<void> clearReadNotifications() async {
+    _notifications = _notifications.where((n) => !n.isRead).toList();
+    notifyListeners();
+    try {
+      await ApiClient.post('/notifications/clear-read/', {});
+    } catch (_) {
+      await fetchNotifications();
+    }
   }
 }

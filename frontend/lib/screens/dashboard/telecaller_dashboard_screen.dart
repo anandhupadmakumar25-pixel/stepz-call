@@ -109,14 +109,30 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
         user.requireCheckinForMenuAccess &&
         !isActivelyCheckedIn;
 
-    final targetPct = dash.telecallerDailyTarget > 0
-        ? (dash.telecallerCallsToday / dash.telecallerDailyTarget).clamp(0.0, 1.0)
-        : 0.0;
-    final remainingCalls = (dash.telecallerDailyTarget - dash.telecallerCallsToday).clamp(0, 9999);
+    final bool hasCallTarget = dash.telecallerDailyTarget > 0;
+    final bool hasVisitTarget = dash.telecallerVisitTarget > 0;
+    final bool showPacingCard = hasCallTarget || hasVisitTarget;
 
-    final userName = user?.fullName.isNotEmpty == true ? user!.fullName : 'Telecaller';
+    final userName = user?.fullName.isNotEmpty == true ? user!.fullName : 'Staff';
     final companyName = user?.companyName ?? 'Total Desk';
     final branchName = user?.branchName;
+
+    final bool canLeads = user?.hasAnyPermission([
+          'leads.view',
+          'leads.view_assigned',
+          'leads.view_all',
+          'leads.create',
+        ]) ??
+        false;
+    final bool canCalls = (user?.hasAnyPermission([
+              'calls.make',
+              'calls.view_history',
+              'calls.log',
+            ]) ??
+            false) ||
+        hasCallTarget;
+    final bool canCallbacks =
+        (user?.hasAnyPermission(['callbacks.view', 'callbacks.manage']) ?? false) || canLeads;
 
     return RefreshIndicator(
       color: const Color(0xFF2563EB),
@@ -151,17 +167,19 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
             ),
             const SizedBox(height: 14),
 
-            // Side-by-side Attendance & Daily Target Pacing on Desktop/Tablet
+            // Side-by-side Attendance & Dynamic Target Pacing on Desktop/Tablet
             LayoutBuilder(
               builder: (ctx, c) {
                 final showPunch = user?.hasAnyPermission(['attendance.mark_own', 'attendance.punch']) ?? false;
-                final pacingCard = _buildPacingHeroCard(
-                  dash: dash,
-                  targetPct: targetPct,
-                  remainingCalls: remainingCalls,
-                  isMobile: isMobile,
-                );
-                if (!showPunch) return pacingCard;
+                if (!showPunch && !showPacingCard) return const SizedBox.shrink();
+                final pacingCard = showPacingCard
+                    ? _buildPacingHeroCard(
+                        dash: dash,
+                        isMobile: isMobile,
+                      )
+                    : null;
+                if (!showPunch && pacingCard != null) return pacingCard;
+                if (pacingCard == null) return const StepzPunchWidget();
                 if (c.maxWidth >= 900) {
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -233,62 +251,77 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
               const SizedBox(height: 16),
 
               // ==========================================
-              // ZONE 2 & 3: RESPONSIVE WORKSPACE (SPLIT DESKTOP / TABBED MOBILE)
+              // ZONE 2 & 3: PERMISSION-BASED RESPONSIVE WORKSPACE
               // ==========================================
-              LayoutBuilder(
-                builder: (ctx, c) {
-                  if (c.maxWidth >= 1080) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              if (canLeads || canCallbacks || canCalls)
+                LayoutBuilder(
+                  builder: (ctx, c) {
+                    if (c.maxWidth >= 1080) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (canLeads)
+                            Expanded(
+                              flex: 7,
+                              child: _buildMyAssignedLeadsQueue(context, isMobile, companyName),
+                            ),
+                          if (canLeads && (canCallbacks || canCalls))
+                            const SizedBox(width: 16),
+                          if (canCallbacks || canCalls)
+                            Expanded(
+                              flex: 5,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (canCallbacks)
+                                    _buildPriorityCallbacksCard(context, dash, isMobile),
+                                  if (canCallbacks && canCalls)
+                                    const SizedBox(height: 16),
+                                  if (canCalls)
+                                    _buildRecentActivityLedger(dash, isMobile),
+                                ],
+                              ),
+                            ),
+                        ],
+                      );
+                    }
+                    final tabEntries = <(int, String, IconData)>[
+                      if (canLeads) (0, 'Leads Queue', Icons.people_alt_rounded),
+                      if (canCallbacks) (1, 'Callbacks', Icons.phone_callback_rounded),
+                      if (canCalls) (2, 'Activity', Icons.history_rounded),
+                    ];
+                    final activeTab = tabEntries.any((e) => e.$1 == _mobileWorkspaceTab)
+                        ? _mobileWorkspaceTab
+                        : tabEntries.first.$1;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          flex: 7,
-                          child: _buildMyAssignedLeadsQueue(context, isMobile, companyName),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          flex: 5,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              _buildPriorityCallbacksCard(context, dash, isMobile),
-                              const SizedBox(height: 16),
-                              _buildRecentActivityLedger(dash, isMobile),
-                            ],
+                        if (tabEntries.length > 1) ...[
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: Row(
+                              children: tabEntries
+                                  .map((e) => _buildWorkspaceTabBtn(e.$1, e.$2, e.$3))
+                                  .toList(),
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (activeTab == 0 && canLeads)
+                          _buildMyAssignedLeadsQueue(context, isMobile, companyName)
+                        else if (activeTab == 1 && canCallbacks)
+                          _buildPriorityCallbacksCard(context, dash, isMobile)
+                        else if (canCalls)
+                          _buildRecentActivityLedger(dash, isMobile),
                       ],
                     );
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: Row(
-                          children: [
-                            _buildWorkspaceTabBtn(0, 'Leads Queue', Icons.people_alt_rounded),
-                            _buildWorkspaceTabBtn(1, 'Callbacks', Icons.phone_callback_rounded),
-                            _buildWorkspaceTabBtn(2, 'Activity', Icons.history_rounded),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (_mobileWorkspaceTab == 0)
-                        _buildMyAssignedLeadsQueue(context, isMobile, companyName)
-                      else if (_mobileWorkspaceTab == 1)
-                        _buildPriorityCallbacksCard(context, dash, isMobile)
-                      else
-                        _buildRecentActivityLedger(dash, isMobile),
-                    ],
-                  );
-                },
-              ),
+                  },
+                ),
               const SizedBox(height: 24),
             ],
           ],
@@ -502,15 +535,159 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
     );
   }
 
+  String _periodLabel(String period) {
+    switch (period.toUpperCase()) {
+      case 'WEEKLY':
+        return 'Weekly';
+      case 'MONTHLY':
+        return 'Monthly';
+      case 'YEARLY':
+        return 'Yearly';
+      default:
+        return 'Daily';
+    }
+  }
+
+  Widget _buildTargetProgressBlock({
+    required String title,
+    required String periodLabel,
+    required int achieved,
+    required int target,
+    required String unitLabel,
+    required List<Color> gradientColors,
+    required Color accentColor,
+    required bool isMobile,
+    VoidCallback? onTap,
+  }) {
+    final pct = target > 0 ? (achieved / target).clamp(0.0, 1.0) : 0.0;
+    final remaining = (target - achieved).clamp(0, 999999);
+
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF0F172A),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: accentColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    periodLabel,
+                    style: GoogleFonts.inter(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: accentColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            Text(
+              '${(pct * 100).toInt()}% Done',
+              style: GoogleFonts.inter(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: pct >= 1.0 ? const Color(0xFF059669) : accentColor,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 4,
+          children: [
+            Text(
+              '$achieved',
+              style: GoogleFonts.inter(
+                fontSize: isMobile ? 26 : 30,
+                fontWeight: FontWeight.w900,
+                color: const Color(0xFF0F172A),
+                letterSpacing: -0.8,
+              ),
+            ),
+            Text(
+              '/ $target $unitLabel',
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF64748B),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+              decoration: BoxDecoration(
+                color: remaining == 0 ? const Color(0xFFECFDF5) : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(
+                  color: remaining == 0 ? const Color(0xFF10B981) : const Color(0xFFCBD5E1),
+                ),
+              ),
+              child: Text(
+                remaining == 0 ? 'Target reached!' : '$remaining $unitLabel left',
+                style: GoogleFonts.inter(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: remaining == 0 ? const Color(0xFF059669) : const Color(0xFF334155),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            height: 8,
+            color: const Color(0xFFE2E8F0),
+            child: FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: pct,
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: gradientColors),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+
+    if (onTap == null) return content;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: content,
+    );
+  }
+
   // ==========================================
-  // 2. PACING HERO GAUGE CARD
+  // 2. PACING HERO GAUGE CARD (DYNAMIC TARGETS)
   // ==========================================
   Widget _buildPacingHeroCard({
     required DashboardProvider dash,
-    required double targetPct,
-    required int remainingCalls,
     required bool isMobile,
   }) {
+    final hasCallTarget = dash.telecallerDailyTarget > 0;
+    final hasVisitTarget = dash.telecallerVisitTarget > 0;
+
     return Container(
       padding: EdgeInsets.all(isMobile ? 16 : 22),
       decoration: BoxDecoration(
@@ -528,183 +705,117 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top Row: Title & Done Badge
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFECFDF5),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFA7F3D0)),
+                ),
+                child: const Icon(Icons.track_changes_rounded, color: Color(0xFF2563EB), size: 18),
+              ),
+              const SizedBox(width: 10),
               Expanded(
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFECFDF5),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFA7F3D0)),
-                      ),
-                      child: const Icon(Icons.bolt_rounded, color: Color(0xFF2563EB), size: 18),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            "Today's Calling Target & Pacing",
-                            style: GoogleFonts.inter(
-                              fontSize: isMobile ? 13.5 : 14.5,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF0F172A),
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            'Live daily performance meter',
-                            style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: targetPct >= 1.0 ? const Color(0xFFECFDF5) : const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: targetPct >= 1.0 ? const Color(0xFFA7F3D0) : const Color(0xFFBFDBFE)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.check_circle_rounded, size: 13, color: targetPct >= 1.0 ? const Color(0xFF2563EB) : const Color(0xFF2563EB)),
-                    const SizedBox(width: 4),
                     Text(
-                      '${(targetPct * 100).toInt()}% Done',
+                      hasCallTarget && hasVisitTarget
+                          ? 'Performance Targets & Pacing'
+                          : hasVisitTarget
+                              ? 'Client Visit Target & Pacing'
+                              : 'Calling Target & Pacing',
                       style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                        color: targetPct >= 1.0 ? const Color(0xFF2563EB) : const Color(0xFF2563EB),
+                        fontSize: isMobile ? 13.5 : 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF0F172A),
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      'Live performance progress for your assigned period',
+                      style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 16),
-
-          // Big Counters Row
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 6,
-            children: [
-              Text(
-                '${dash.telecallerCallsToday}',
-                style: GoogleFonts.inter(
-                  fontSize: isMobile ? 32 : 38,
-                  fontWeight: FontWeight.w900,
-                  color: const Color(0xFF0F172A),
-                  letterSpacing: -1,
-                ),
-              ),
-              Text(
-                '/ ${dash.telecallerDailyTarget} calls target',
-                style: GoogleFonts.inter(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF64748B),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: remainingCalls == 0 ? const Color(0xFFECFDF5) : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: remainingCalls == 0 ? const Color(0xFF10B981) : const Color(0xFFCBD5E1),
-                  ),
-                ),
-                child: Text(
-                  remainingCalls == 0
-                      ? '🎉 Target reached!'
-                      : '$remainingCalls calls to target',
-                  style: GoogleFonts.inter(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: remainingCalls == 0 ? const Color(0xFF2563EB) : const Color(0xFF334155),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // Progress Bar
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              height: 8,
-              color: const Color(0xFFE2E8F0),
-              child: FractionallySizedBox(
-                alignment: Alignment.centerLeft,
-                widthFactor: targetPct,
-                child: Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [Color(0xFF2563EB), Color(0xFF10B981)],
-                    ),
-                  ),
-                ),
-              ),
-            ),
           ),
           const SizedBox(height: 14),
-
-          // Micro Stats Strip
-          Wrap(
-            spacing: 18,
-            runSpacing: 8,
-            children: [
-              _buildMicroMetric(
-                icon: Icons.timer_outlined,
-                label: 'Talk Time',
-                value: '${dash.telecallerTalkTimeMinutes}m today',
-                color: const Color(0xFF0284C7),
-              ),
-              InkWell(
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const LeadDirectoryScreen(initialStatusFilter: 'INTERESTED'),
-                    ),
-                  ).then((_) {
-                    if (mounted) _loadData();
-                  });
-                },
-                borderRadius: BorderRadius.circular(8),
-                child: _buildMicroMetric(
-                  icon: Icons.thumb_up_alt_outlined,
-                  label: 'Interested Leads',
-                  value: '${dash.telecallerInterestedCount} converted',
-                  color: const Color(0xFF2563EB),
+          if (hasCallTarget)
+            _buildTargetProgressBlock(
+              title: 'Call Target',
+              periodLabel: _periodLabel(dash.telecallerCallTargetPeriod),
+              achieved: dash.telecallerCallsInPeriod,
+              target: dash.telecallerDailyTarget,
+              unitLabel: 'calls',
+              gradientColors: const [Color(0xFF2563EB), Color(0xFF10B981)],
+              accentColor: const Color(0xFF2563EB),
+              isMobile: isMobile,
+            ),
+          if (hasCallTarget && hasVisitTarget)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Divider(height: 1, color: Color(0xFFE2E8F0)),
+            ),
+          if (hasVisitTarget)
+            _buildTargetProgressBlock(
+              title: 'Client Visit Target',
+              periodLabel: _periodLabel(dash.telecallerVisitTargetPeriod),
+              achieved: dash.telecallerVisitsInPeriod,
+              target: dash.telecallerVisitTarget,
+              unitLabel: 'visits',
+              gradientColors: const [Color(0xFF0284C7), Color(0xFF38BDF8)],
+              accentColor: const Color(0xFF0284C7),
+              isMobile: isMobile,
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ClientVisitsScreen()),
+                ).then((_) {
+                  if (mounted) _loadData();
+                });
+              },
+            ),
+          if (hasCallTarget) ...[
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 18,
+              runSpacing: 8,
+              children: [
+                _buildMicroMetric(
+                  icon: Icons.timer_outlined,
+                  label: 'Talk Time',
+                  value: '${dash.telecallerTalkTimeMinutes}m today',
+                  color: const Color(0xFF0284C7),
                 ),
-              ),
-              _buildMicroMetric(
-                icon: Icons.speed_rounded,
-                label: 'Pacing',
-                value: remainingCalls == 0 ? 'Goal Exceeded' : 'Approx ${(dash.telecallerDailyTarget / 8).ceil()} calls/hr',
-                color: const Color(0xFFD97706),
-              ),
-            ],
-          ),
+                InkWell(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const LeadDirectoryScreen(initialStatusFilter: 'INTERESTED'),
+                      ),
+                    ).then((_) {
+                      if (mounted) _loadData();
+                    });
+                  },
+                  borderRadius: BorderRadius.circular(8),
+                  child: _buildMicroMetric(
+                    icon: Icons.thumb_up_alt_outlined,
+                    label: 'Interested Leads',
+                    value: '${dash.telecallerInterestedCount} converted',
+                    color: const Color(0xFF2563EB),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -734,228 +845,200 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
   }
 
   // ==========================================
-  // 3. RESPONSIVE ZERO-OVERFLOW STAT CARDS
+  // 3. PERMISSION-BASED RESPONSIVE STAT CARDS
   // ==========================================
   Widget _buildLuxuryStatCards(DashboardProvider dash, bool isDesktop, bool isMobile) {
     final attP = context.watch<AttendanceProvider>();
     final leadP = context.watch<LeadProvider>();
+    final user = context.watch<AuthProvider>().currentUser;
     final isFieldStaff = attP.isFieldStaff;
     final pendingTasksCount = leadP.tasks
         .where((t) => t.status != 'COMPLETED' && t.status != 'CANCELLED')
         .length;
+    final totalClientVisits = attP.fieldShops.fold<int>(
+      0,
+      (sum, s) => sum + (s.visitHistory.isNotEmpty ? s.visitHistory.length : s.visitCount),
+    );
 
-    final List<_StatCardItem> cards = isFieldStaff
-        ? [
-            _StatCardItem(
-              title: 'Client Visits',
-              value: '${attP.fieldShops.length}',
-              subtitle: '${attP.sessionsTodayCount} punches today',
-              icon: Icons.location_city_rounded,
-              badge: 'Field',
-              badgeColor: const Color(0xFF0284C7),
-              accentGradient: const [Color(0xFF0284C7), Color(0xFF38BDF8)],
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const ClientVisitsScreen()),
-                ).then((_) {
-                  if (mounted) _loadData();
-                });
-              },
-            ),
-            _StatCardItem(
-              title: 'Calls Today',
-              value: '${dash.telecallerCallsToday}',
-              subtitle: 'Target: ${dash.telecallerDailyTarget}/day',
-              icon: Icons.call_rounded,
-              badge: 'Calls',
-              badgeColor: const Color(0xFF2563EB),
-              accentGradient: const [Color(0xFF2563EB), Color(0xFF60A5FA)],
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const LeadDirectoryScreen()),
-                ).then((_) {
-                  if (mounted) _loadData();
-                });
-              },
-            ),
-            _StatCardItem(
-              title: 'Assigned Leads',
-              value: '${dash.telecallerAssignedLeads}',
-              subtitle: '${dash.telecallerCompletedLeads} converted',
-              icon: Icons.assignment_ind_rounded,
-              badge: 'Leads',
-              badgeColor: const Color(0xFF10B981),
-              accentGradient: const [Color(0xFF10B981), Color(0xFF34D399)],
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const LeadDirectoryScreen()),
-                ).then((_) {
-                  if (mounted) _loadData();
-                });
-              },
-            ),
-            _StatCardItem(
-              title: 'Callbacks Due',
-              value: '${dash.telecallerCallbacksDueToday}',
-              subtitle: dash.telecallerCallbacksOverdue > 0
-                  ? '${dash.telecallerCallbacksOverdue} overdue'
-                  : '${dash.telecallerCallbacksUpcoming} upcoming',
-              icon: Icons.alarm_rounded,
-              badge: dash.telecallerCallbacksOverdue > 0 ? 'Overdue' : 'Today',
-              badgeColor: dash.telecallerCallbacksOverdue > 0
-                  ? const Color(0xFFDC2626)
-                  : const Color(0xFFD97706),
-              accentGradient: dash.telecallerCallbacksOverdue > 0
-                  ? const [Color(0xFFDC2626), Color(0xFFF87171)]
-                  : const [Color(0xFFD97706), Color(0xFFF59E0B)],
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const CallbackScreen()),
-                ).then((_) {
-                  if (mounted) _loadData();
-                });
-              },
-            ),
-            _StatCardItem(
-              title: 'My Tasks',
-              value: '$pendingTasksCount',
-              subtitle: '${leadP.tasks.length} total assigned',
-              icon: Icons.assignment_turned_in_rounded,
-              badge: 'Tasks',
-              badgeColor: const Color(0xFF7C3AED),
-              accentGradient: const [Color(0xFF7C3AED), Color(0xFFA78BFA)],
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const CallingTasksScreen()),
-                ).then((_) {
-                  if (mounted) _loadData();
-                });
-              },
-            ),
-          ]
-        : [
-            _StatCardItem(
-              title: 'Assigned Leads',
-              value: '${dash.telecallerAssignedLeads}',
-              subtitle: '${dash.telecallerCompletedLeads} completed',
-              icon: Icons.assignment_ind_rounded,
-              badge: 'Queue',
-              badgeColor: const Color(0xFF0284C7),
-              accentGradient: const [Color(0xFF0284C7), Color(0xFF38BDF8)],
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const LeadDirectoryScreen()),
-                ).then((_) {
-                  if (mounted) _loadData();
-                });
-              },
-            ),
-            _StatCardItem(
-              title: 'Callbacks Due Today',
-              value: '${dash.telecallerCallbacksDueToday}',
-              subtitle: dash.telecallerCallbacksDueToday > 0 ? 'Urgent follow-ups' : 'Queue cleared',
-              icon: Icons.alarm_rounded,
-              badge: 'Today',
-              badgeColor: const Color(0xFFD97706),
-              accentGradient: const [Color(0xFFD97706), Color(0xFFF59E0B)],
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const CallbackScreen()),
-                ).then((_) {
-                  if (mounted) _loadData();
-                });
-              },
-            ),
-            _StatCardItem(
-              title: 'Upcoming Callbacks',
-              value: '${dash.telecallerCallbacksUpcoming}',
-              subtitle: 'Future follow-ups',
-              icon: Icons.event_note_rounded,
-              badge: 'Scheduled',
-              badgeColor: const Color(0xFF7C3AED),
-              accentGradient: const [Color(0xFF7C3AED), Color(0xFFA78BFA)],
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const CallbackScreen()),
-                ).then((_) {
-                  if (mounted) _loadData();
-                });
-              },
-            ),
-            _StatCardItem(
-              title: 'Overdue Callbacks',
-              value: '${dash.telecallerCallbacksOverdue}',
-              subtitle: dash.telecallerCallbacksOverdue > 0 ? 'Immediate action required' : 'No overdue calls',
-              icon: Icons.warning_amber_rounded,
-              badge: dash.telecallerCallbacksOverdue > 0 ? 'Action Req' : 'Zero',
-              badgeColor: dash.telecallerCallbacksOverdue > 0 ? const Color(0xFFDC2626) : const Color(0xFF2563EB),
-              accentGradient: dash.telecallerCallbacksOverdue > 0
-                  ? const [Color(0xFFDC2626), Color(0xFFF87171)]
-                  : const [Color(0xFF2563EB), Color(0xFF10B981)],
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const CallbackScreen()),
-                ).then((_) {
-                  if (mounted) _loadData();
-                });
-              },
-            ),
-            _StatCardItem(
-              title: 'Completed Deals',
-              value: '${dash.telecallerCompletedLeads}',
-              subtitle: 'Closed & completed',
-              icon: Icons.verified_rounded,
-              badge: 'Closed',
-              badgeColor: const Color(0xFF10B981),
-              accentGradient: const [Color(0xFF10B981), Color(0xFF34D399)],
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const LeadDirectoryScreen(initialStatusFilter: 'COMPLETED'),
-                  ),
-                ).then((_) {
-                  if (mounted) _loadData();
-                });
-              },
-            ),
-          ];
+    final canFieldVisits = isFieldStaff || (user?.hasPermission('attendance.field_visit') ?? false);
+    final canCalls = (user?.hasAnyPermission(['calls.make', 'calls.view_history', 'calls.log']) ?? false) ||
+        dash.telecallerDailyTarget > 0;
+    final canLeads = user?.hasAnyPermission(['leads.view', 'leads.view_assigned', 'leads.view_all', 'leads.create']) ?? false;
+    final canCallbacks = (user?.hasAnyPermission(['callbacks.view', 'callbacks.manage']) ?? false) || canLeads;
+    final canTasks = user?.hasAnyPermission(['tasks.view', 'tasks.view_assigned', 'tasks.execute', 'tasks.manage']) ?? false;
+    final canBilling = user?.hasAnyPermission(['quotations.view', 'quotations.create', 'invoices.view', 'billing.view']) ?? false;
+
+    final List<_StatCardItem> cards = [];
+
+    if (canFieldVisits) {
+      cards.add(
+        _StatCardItem(
+          title: 'Client Visits',
+          value: '$totalClientVisits',
+          subtitle: dash.telecallerVisitTarget > 0
+              ? '${dash.telecallerVisitsInPeriod}/${dash.telecallerVisitTarget} ${_periodLabel(dash.telecallerVisitTargetPeriod).toLowerCase()}'
+              : '${attP.fieldShops.length} clients • ${attP.sessionsTodayCount} today',
+          icon: Icons.location_city_rounded,
+          badge: 'Field',
+          badgeColor: const Color(0xFF0284C7),
+          accentGradient: const [Color(0xFF0284C7), Color(0xFF38BDF8)],
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ClientVisitsScreen()),
+            ).then((_) {
+              if (mounted) _loadData();
+            });
+          },
+        ),
+      );
+    }
+
+    if (canCalls) {
+      cards.add(
+        _StatCardItem(
+          title: 'Calls Today',
+          value: '${dash.telecallerCallsToday}',
+          subtitle: dash.telecallerDailyTarget > 0
+              ? '${dash.telecallerCallsInPeriod}/${dash.telecallerDailyTarget} ${_periodLabel(dash.telecallerCallTargetPeriod).toLowerCase()}'
+              : '${dash.telecallerTalkTimeMinutes}m talk time',
+          icon: Icons.call_rounded,
+          badge: 'Calls',
+          badgeColor: const Color(0xFF2563EB),
+          accentGradient: const [Color(0xFF2563EB), Color(0xFF60A5FA)],
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const LeadDirectoryScreen()),
+            ).then((_) {
+              if (mounted) _loadData();
+            });
+          },
+        ),
+      );
+    }
+
+    if (canLeads) {
+      cards.add(
+        _StatCardItem(
+          title: 'Assigned Leads',
+          value: '${dash.telecallerAssignedLeads}',
+          subtitle: '${dash.telecallerCompletedLeads} converted',
+          icon: Icons.assignment_ind_rounded,
+          badge: 'Leads',
+          badgeColor: const Color(0xFF10B981),
+          accentGradient: const [Color(0xFF10B981), Color(0xFF34D399)],
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const LeadDirectoryScreen()),
+            ).then((_) {
+              if (mounted) _loadData();
+            });
+          },
+        ),
+      );
+    }
+
+    if (canCallbacks) {
+      cards.add(
+        _StatCardItem(
+          title: 'Callbacks Due',
+          value: '${dash.telecallerCallbacksDueToday}',
+          subtitle: dash.telecallerCallbacksOverdue > 0
+              ? '${dash.telecallerCallbacksOverdue} overdue'
+              : '${dash.telecallerCallbacksUpcoming} upcoming',
+          icon: Icons.alarm_rounded,
+          badge: dash.telecallerCallbacksOverdue > 0 ? 'Overdue' : 'Today',
+          badgeColor: dash.telecallerCallbacksOverdue > 0
+              ? const Color(0xFFDC2626)
+              : const Color(0xFFD97706),
+          accentGradient: dash.telecallerCallbacksOverdue > 0
+              ? const [Color(0xFFDC2626), Color(0xFFF87171)]
+              : const [Color(0xFFD97706), Color(0xFFF59E0B)],
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const CallbackScreen()),
+            ).then((_) {
+              if (mounted) _loadData();
+            });
+          },
+        ),
+      );
+    }
+
+    if (canTasks) {
+      cards.add(
+        _StatCardItem(
+          title: 'My Tasks',
+          value: '$pendingTasksCount',
+          subtitle: '${leadP.tasks.length} total assigned',
+          icon: Icons.assignment_turned_in_rounded,
+          badge: 'Tasks',
+          badgeColor: const Color(0xFF7C3AED),
+          accentGradient: const [Color(0xFF7C3AED), Color(0xFFA78BFA)],
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const CallingTasksScreen()),
+            ).then((_) {
+              if (mounted) _loadData();
+            });
+          },
+        ),
+      );
+    }
+
+    if (canBilling && cards.length < 5) {
+      cards.add(
+        _StatCardItem(
+          title: 'Quotations & Bills',
+          value: '${dash.myQuotationsCount}',
+          subtitle: '${dash.myInvoicesCount} bills created',
+          icon: Icons.receipt_long_rounded,
+          badge: 'Billing',
+          badgeColor: const Color(0xFF059669),
+          accentGradient: const [Color(0xFF059669), Color(0xFF34D399)],
+          onTap: () {},
+        ),
+      );
+    }
+
+    if (cards.isEmpty) {
+      return const SizedBox.shrink();
+    }
 
     if (isDesktop) {
       return Row(
-        children: cards.map((c) => Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5), child: _buildStatCardView(c)))).toList(),
+        children: cards
+            .map((c) => Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    child: _buildStatCardView(c),
+                  ),
+                ))
+            .toList(),
       );
     } else {
-      return Column(
-        children: [
-          Row(
-            children: [
-              Expanded(child: _buildStatCardView(cards[0], isCompact: true)),
-              const SizedBox(width: 10),
-              Expanded(child: _buildStatCardView(cards[1], isCompact: true)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(child: _buildStatCardView(cards[2], isCompact: true)),
-              const SizedBox(width: 10),
-              Expanded(child: _buildStatCardView(cards[3], isCompact: true)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          _buildStatCardView(cards[4], isCompact: true),
-        ],
-      );
+      final rows = <Widget>[];
+      for (int i = 0; i < cards.length; i += 2) {
+        if (i > 0) rows.add(const SizedBox(height: 10));
+        if (i + 1 < cards.length) {
+          rows.add(
+            Row(
+              children: [
+                Expanded(child: _buildStatCardView(cards[i], isCompact: true)),
+                const SizedBox(width: 10),
+                Expanded(child: _buildStatCardView(cards[i + 1], isCompact: true)),
+              ],
+            ),
+          );
+        } else {
+          rows.add(_buildStatCardView(cards[i], isCompact: true));
+        }
+      }
+      return Column(children: rows);
     }
   }
 

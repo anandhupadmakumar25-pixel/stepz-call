@@ -382,8 +382,11 @@ class PdfInvoiceService {
     final List<CanvasElement> preTermsBelow;
     final List<CanvasElement> postTermsBelow;
     if (termsBelowEl != null) {
-      preTermsBelow = belowElements.where((e) => e.id != termsBelowEl.id && e.y < termsBelowEl.y).toList();
-      postTermsBelow = belowElements.where((e) => e.id != termsBelowEl.id && e.y >= termsBelowEl.y).toList();
+      bool isDuplicateTerms(CanvasElement e) =>
+          e.id == termsBelowEl.id ||
+          (e.type == 'text' && e.text.toLowerCase().contains('{{terms}}'));
+      preTermsBelow = belowElements.where((e) => !isDuplicateTerms(e) && e.y < termsBelowEl.y).toList();
+      postTermsBelow = belowElements.where((e) => !isDuplicateTerms(e) && e.y >= termsBelowEl.y).toList();
     } else {
       preTermsBelow = belowElements;
       postTermsBelow = const [];
@@ -1233,22 +1236,35 @@ class PdfInvoiceService {
         final hasTermsPlaceholder = tpl.canvasElements.any(
           (el) => el.type == 'text' && el.text.toLowerCase().contains('{{terms}}'),
         );
-        canvasEls = hasTermsPlaceholder
-            ? tpl.canvasElements
-            : [
-                ...tpl.canvasElements,
-                CanvasElement(
-                  id: 'auto_terms',
-                  type: 'text',
-                  x: 32,
-                  y: 665,
-                  w: 531,
-                  h: 95,
-                  text: 'TERMS & CONDITIONS\n{{terms}}',
-                  fontSize: 8.5,
-                  colorHex: '#334155',
-                ),
-              ];
+        if (hasTermsPlaceholder) {
+          // Keep only the first {{terms}} element to prevent duplicate rendering
+          bool keptOneTerms = false;
+          canvasEls = tpl.canvasElements.where((el) {
+            if (el.type == 'text' && el.text.toLowerCase().contains('{{terms}}')) {
+              if (keptOneTerms) return false;
+              keptOneTerms = true;
+            }
+            return true;
+          }).toList();
+        } else {
+          // Strip any hardcoded terms block before appending auto_terms so terms never render twice
+          final cleanedBase = _stripTermsElementsForInvoice(tpl.canvasElements);
+          final alreadyHasHeading = effectiveInvoiceTerms.trim().toLowerCase().startsWith('terms');
+          canvasEls = [
+            ...cleanedBase,
+            CanvasElement(
+              id: 'auto_terms',
+              type: 'text',
+              x: 32,
+              y: 665,
+              w: 531,
+              h: 95,
+              text: alreadyHasHeading ? '{{terms}}' : 'TERMS & CONDITIONS\n{{terms}}',
+              fontSize: 8.5,
+              colorHex: '#334155',
+            ),
+          ];
+        }
       } else {
         canvasEls = _stripTermsElementsForInvoice(tpl.canvasElements);
       }

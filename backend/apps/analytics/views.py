@@ -282,9 +282,56 @@ class TelecallerDashboardMetricsView(views.APIView):
             created_at__date=today
         ).values('lead_id').distinct().count()
 
-        daily_target = 50
+        daily_target = 0
+        call_target_period = 'DAILY'
+        visit_target = 0
+        visit_target_period = 'DAILY'
         if hasattr(user, 'employee_profile') and user.employee_profile:
-            daily_target = user.employee_profile.daily_call_target
+            prof = user.employee_profile
+            daily_target = int(prof.daily_call_target or 0)
+            call_target_period = prof.call_target_period or 'DAILY'
+            visit_target = int(prof.visit_target or 0)
+            visit_target_period = prof.visit_target_period or 'DAILY'
+
+        def _period_start(ref_date, period):
+            if period == 'WEEKLY':
+                return ref_date - timedelta(days=ref_date.weekday())
+            if period == 'MONTHLY':
+                return ref_date.replace(day=1)
+            if period == 'YEARLY':
+                return ref_date.replace(month=1, day=1)
+            return ref_date
+
+        call_start = _period_start(today, call_target_period)
+        calls_in_period = (
+            calls_today
+            if call_target_period == 'DAILY'
+            else CallAttempt.objects.filter(
+                company=company,
+                employee=user,
+                created_at__date__gte=call_start,
+                created_at__date__lte=today,
+            ).values('lead_id').distinct().count()
+        )
+
+        visit_start = _period_start(today, visit_target_period)
+        visits_in_period = (
+            AttendanceRecord.objects.filter(
+                company=company,
+                user=user,
+                date__gte=visit_start,
+                date__lte=today,
+            )
+            .exclude(check_in_shop_name='', check_out_shop_name='')
+            .count()
+        )
+
+        my_quotations_count = Quotation.objects.filter(
+            company=company, created_by=user, is_deleted=False
+        ).count()
+        my_invoices_count = Invoice.objects.filter(
+            company=company, created_by=user
+        ).exclude(payment_status='CANCELLED').count()
 
         callbacks_due_today = Callback.objects.filter(
             company=company,
@@ -352,6 +399,13 @@ class TelecallerDashboardMetricsView(views.APIView):
                 'completed_leads': completed_leads,
                 'calls_today': calls_today,
                 'daily_target': daily_target,
+                'call_target_period': call_target_period,
+                'calls_in_period': calls_in_period,
+                'visit_target': visit_target,
+                'visit_target_period': visit_target_period,
+                'visits_in_period': visits_in_period,
+                'my_quotations_count': my_quotations_count,
+                'my_invoices_count': my_invoices_count,
                 'callbacks_due_today': callbacks_due_today,
                 'callbacks_upcoming': callbacks_upcoming,
                 'callbacks_overdue': callbacks_overdue,

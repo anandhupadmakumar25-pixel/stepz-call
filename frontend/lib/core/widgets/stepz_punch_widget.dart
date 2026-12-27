@@ -170,6 +170,45 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
       return null;
     }
 
+    FieldShopModel? findByExactName(String raw) {
+      final clean = raw.trim().toLowerCase();
+      if (clean.isEmpty) return null;
+      for (final s in initialShops) {
+        if (s.shopName.trim().toLowerCase() == clean) {
+          return s;
+        }
+      }
+      return null;
+    }
+
+    const double allowedClientRadiusMeters = 200.0;
+    FieldShopModel? selectedShop;
+    double? locationMismatchMeters;
+
+    double? computeMismatchMeters(FieldShopModel? shop) {
+      if (isCheckOut || shop == null || _currentPosition == null) return null;
+      if (shop.latitude == null || shop.longitude == null) return null;
+      final dist = Geolocator.distanceBetween(
+        _currentPosition!.latitude,
+        _currentPosition!.longitude,
+        shop.latitude!,
+        shop.longitude!,
+      );
+      final acc = _currentPosition!.accuracy;
+      final buffer = (acc > 0 && acc <= 100.0) ? acc.clamp(0.0, 30.0) : 0.0;
+      if (dist > allowedClientRadiusMeters + buffer) {
+        return dist;
+      }
+      return null;
+    }
+
+    String formatDistanceLabel(double meters) {
+      if (meters >= 1000) {
+        return '${(meters / 1000).toStringAsFixed(2)} km';
+      }
+      return '${meters.round()} m';
+    }
+
     final result = await showDialog<Map<String, String>>(
       context: context,
       barrierDismissible: false,
@@ -245,6 +284,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                           },
                           onSelected: (FieldShopModel selected) {
                             setDlgState(() {
+                              selectedShop = selected;
                               shopNameCtrl.text = selected.shopName;
                               if (selected.contactPerson.isNotEmpty) {
                                 contactPersonCtrl.text = selected.contactPerson;
@@ -257,6 +297,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                               }
                               phoneMatchShop = null;
                               errMsg = null;
+                              locationMismatchMeters = computeMismatchMeters(selected);
                             });
                             shopFocusNode.unfocus();
                           },
@@ -264,7 +305,15 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                             return TextField(
                               controller: controller,
                               focusNode: focusNode,
-                              onChanged: (_) => setDlgState(() => errMsg = null),
+                              onChanged: (val) => setDlgState(() {
+                                errMsg = null;
+                                if (selectedShop != null &&
+                                    val.trim().toLowerCase() != selectedShop!.shopName.trim().toLowerCase()) {
+                                  selectedShop = null;
+                                }
+                                final exact = selectedShop ?? findByExactName(val);
+                                locationMismatchMeters = computeMismatchMeters(exact);
+                              }),
                               style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600),
                               decoration: InputDecoration(
                                 labelText: 'Client / Site / Shop Name *',
@@ -275,7 +324,11 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                                         icon: const Icon(Icons.clear_rounded, size: 16, color: Color(0xFF64748B)),
                                         onPressed: () {
                                           controller.clear();
-                                          setDlgState(() => errMsg = null);
+                                          setDlgState(() {
+                                            selectedShop = null;
+                                            locationMismatchMeters = null;
+                                            errMsg = null;
+                                          });
                                         },
                                       )
                                     : const Icon(Icons.arrow_drop_down_rounded, color: Color(0xFF64748B)),
@@ -361,6 +414,83 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                         );
                       },
                     ),
+                    if (!isCheckOut && locationMismatchMeters != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF2F2),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFFCA5A5)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.location_off_rounded, size: 17, color: Color(0xFFDC2626)),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Location Mismatch (${formatDistanceLabel(locationMismatchMeters!)} away)',
+                                        style: GoogleFonts.inter(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: const Color(0xFF991B1B),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        'You are outside the 200m radius of this saved client. Check-in is blocked here. If this is a new client or different branch, save it as a new client.',
+                                        style: GoogleFonts.inter(
+                                          fontSize: 11,
+                                          color: const Color(0xFFB91C1C),
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF991B1B),
+                                  side: const BorderSide(color: Color(0xFFF87171)),
+                                  backgroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                ),
+                                icon: const Icon(Icons.add_business_rounded, size: 14),
+                                label: Text(
+                                  'Save as New Client',
+                                  style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700),
+                                ),
+                                onPressed: () {
+                                  setDlgState(() {
+                                    selectedShop = null;
+                                    locationMismatchMeters = null;
+                                    shopNameCtrl.clear();
+                                    addressCtrl.clear();
+                                    errMsg = null;
+                                  });
+                                  shopFocusNode.requestFocus();
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     TextField(
                       controller: contactPersonCtrl,
@@ -451,12 +581,14 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                               onPressed: () {
                                 final m = phoneMatchShop!;
                                 setDlgState(() {
+                                  selectedShop = m;
                                   shopNameCtrl.text = m.shopName;
                                   if (m.contactPerson.isNotEmpty) contactPersonCtrl.text = m.contactPerson;
                                   if (m.clientPhone.isNotEmpty) phoneCtrl.text = m.clientPhone;
                                   if (m.address.isNotEmpty) addressCtrl.text = m.address;
                                   phoneMatchShop = null;
                                   errMsg = null;
+                                  locationMismatchMeters = computeMismatchMeters(m);
                                 });
                               },
                               child: Text('Auto-Fill', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
@@ -520,7 +652,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                             isCheckOut ? 'Confirm Check Out' : 'Confirm Check In',
                             style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700),
                           ),
-                          onPressed: submitted
+                          onPressed: (submitted || (!isCheckOut && locationMismatchMeters != null))
                               ? null
                               : () {
                                   if (shopNameCtrl.text.trim().isEmpty) {
@@ -529,6 +661,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                                   }
                                   setDlgState(() => submitted = true);
                                   Navigator.pop(ctx, {
+                                    'field_shop_id': selectedShop?.id ?? '',
                                     'shop_name': shopNameCtrl.text.trim(),
                                     'contact_person': contactPersonCtrl.text.trim(),
                                     'client_phone': phoneCtrl.text.trim(),
@@ -658,6 +791,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
     if (!mounted) return;
 
     final attP = context.read<AttendanceProvider>();
+    String fieldShopId = '';
     String shopName = '';
     String contactPerson = '';
     String clientPhone = '';
@@ -669,6 +803,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
     if (isFieldStaff) {
       final shopData = await _showFieldShopPopup(isCheckOut: false);
       if (shopData == null || !mounted) return;
+      fieldShopId = shopData['field_shop_id'] ?? '';
       shopName = shopData['shop_name'] ?? '';
       contactPerson = shopData['contact_person'] ?? '';
       clientPhone = shopData['client_phone'] ?? '';
@@ -681,6 +816,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
       longitude: _currentPosition!.longitude,
       address: addressLabel,
       shopName: shopName,
+      fieldShopId: fieldShopId,
       contactPerson: contactPerson,
       clientPhone: clientPhone,
       notes: notes,
