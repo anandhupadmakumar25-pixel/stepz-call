@@ -119,21 +119,37 @@ class FieldVisitModel {
   final String id;
   final String userName;
   final String placeName;
+  final String contactPerson;
+  final String clientPhone;
   final double? latitude;
   final double? longitude;
   final String address;
   final DateTime? visitedAt;
   final String remarks;
+  final DateTime? checkedOutAt;
+  final double? checkOutLatitude;
+  final double? checkOutLongitude;
+  final String checkOutAddress;
+  final String checkOutRemarks;
+
+  bool get isOpen => checkedOutAt == null;
 
   FieldVisitModel({
     required this.id,
     this.userName = '',
     required this.placeName,
+    this.contactPerson = '',
+    this.clientPhone = '',
     this.latitude,
     this.longitude,
     this.address = '',
     this.visitedAt,
     this.remarks = '',
+    this.checkedOutAt,
+    this.checkOutLatitude,
+    this.checkOutLongitude,
+    this.checkOutAddress = '',
+    this.checkOutRemarks = '',
   });
 
   factory FieldVisitModel.fromJson(Map<String, dynamic> json) {
@@ -152,11 +168,18 @@ class FieldVisitModel {
       id: json['id']?.toString() ?? '',
       userName: json['user_name'] ?? '',
       placeName: json['place_name'] ?? '',
+      contactPerson: json['contact_person'] ?? '',
+      clientPhone: json['client_phone'] ?? '',
       latitude: parseCoord(json['latitude']),
       longitude: parseCoord(json['longitude']),
       address: json['address'] ?? '',
       visitedAt: parseDate(json['visited_at']),
       remarks: json['remarks'] ?? '',
+      checkedOutAt: parseDate(json['checked_out_at']),
+      checkOutLatitude: parseCoord(json['check_out_latitude']),
+      checkOutLongitude: parseCoord(json['check_out_longitude']),
+      checkOutAddress: json['check_out_address'] ?? '',
+      checkOutRemarks: json['check_out_remarks'] ?? '',
     );
   }
 }

@@ -369,3 +369,42 @@ class Customer(TenantModel):
     def __str__(self):
         label = f"{self.business_name} - {self.name}" if self.business_name else self.name
         return f"{label} ({self.phone})"
+
+
+class DailyWorkReport(TenantModel):
+    """
+    Daily work update / EOD report submitted by any employee.
+    Can be linked to an assigned CallingTask OR logged as 'Other / General Work'
+    when no task is assigned.
+    """
+    STATUS_CHOICES = [
+        ('COMPLETED', 'Completed'),
+        ('IN_PROGRESS', 'In Progress'),
+        ('BLOCKED', 'Blocked / Pending'),
+    ]
+
+    employee = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='daily_work_reports',
+        db_index=True,
+    )
+    task = models.ForeignKey(
+        CallingTask,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='work_reports',
+    )
+    work_date = models.DateField(db_index=True)
+    work_title = models.CharField(max_length=255, blank=True, default='')
+    summary = models.TextField()
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='COMPLETED', db_index=True)
+    is_private = models.BooleanField(default=False, db_index=True)
+    manager_note = models.TextField(blank=True, default='')
+
+    class Meta:
+        ordering = ['-work_date', '-created_at']
+
+    def __str__(self):
+        return f"{self.employee.email} - {self.work_date} ({self.work_title or 'General Work'})"

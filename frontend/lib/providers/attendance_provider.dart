@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/network/api_client.dart';
 import '../models/attendance_model.dart';
+import '../models/duty_schedule_model.dart';
 
 class AttendanceProvider extends ChangeNotifier {
   AttendanceModel? _todayAttendance;
@@ -13,6 +14,9 @@ class AttendanceProvider extends ChangeNotifier {
   double _totalHoursToday = 0.0;
   List<FieldVisitModel> _todayVisits = [];
   List<FieldShopModel> _fieldShops = [];
+  List<DutyScheduleModel> _dutySchedules = [];
+  DutyScheduleModel? _myActiveDutySchedule;
+  List<DutyScheduleModel> _myUpcomingDutySchedules = [];
 
   List<AttendanceModel> _adminRecords = [];
   Map<String, dynamic> _adminSummary = {
@@ -37,7 +41,16 @@ class AttendanceProvider extends ChangeNotifier {
   int get sessionsTodayCount => _sessionsTodayCount;
   double get totalHoursToday => _totalHoursToday;
   List<FieldVisitModel> get todayVisits => _todayVisits;
+  FieldVisitModel? get activeFieldVisit {
+    for (int i = _todayVisits.length - 1; i >= 0; i--) {
+      if (_todayVisits[i].isOpen) return _todayVisits[i];
+    }
+    return null;
+  }
   List<FieldShopModel> get fieldShops => _fieldShops;
+  List<DutyScheduleModel> get dutySchedules => _dutySchedules;
+  DutyScheduleModel? get myActiveDutySchedule => _myActiveDutySchedule;
+  List<DutyScheduleModel> get myUpcomingDutySchedules => _myUpcomingDutySchedules;
 
   List<AttendanceModel> get adminRecords => _adminRecords;
   Map<String, dynamic> get adminSummary => _adminSummary;
@@ -361,6 +374,54 @@ class AttendanceProvider extends ChangeNotifier {
 
   Future<bool> recordFieldVisit({
     required String placeName,
+    String fieldShopId = '',
+    String contactPerson = '',
+    String clientPhone = '',
+    double? latitude,
+    double? longitude,
+    String address = '',
+    String remarks = '',
+    double? accuracy,
+    bool isMocked = false,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final res = await ApiClient.post('/accounts/attendance/field-visits/', {
+        'place_name': placeName.trim(),
+        if (fieldShopId.isNotEmpty) 'field_shop_id': fieldShopId,
+        'contact_person': contactPerson.trim(),
+        'client_phone': clientPhone.trim(),
+        'latitude': latitude,
+        'longitude': longitude,
+        'address': address.trim(),
+        'remarks': remarks.trim(),
+        if (accuracy != null) 'accuracy': accuracy,
+        'is_mocked': isMocked,
+      });
+      final visit = FieldVisitModel.fromJson(res as Map<String, dynamic>);
+      _todayVisits.add(visit);
+      _isLoading = false;
+      notifyListeners();
+      // Refresh client visits & today status so dashboard counts update immediately
+      await Future.wait([fetchFieldShops(), fetchTodayStatus()]);
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString();
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> checkOutFieldVisit({
     double? latitude,
     double? longitude,
     String address = '',
@@ -371,17 +432,20 @@ class AttendanceProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final res = await ApiClient.post('/accounts/attendance/field-visits/', {
-        'place_name': placeName.trim(),
+      final res = await ApiClient.post('/accounts/attendance/field-visits/out/', {
         'latitude': latitude,
         'longitude': longitude,
         'address': address.trim(),
         'remarks': remarks.trim(),
       });
-      final visit = FieldVisitModel.fromJson(res as Map<String, dynamic>);
-      _todayVisits.add(visit);
+      final updated = FieldVisitModel.fromJson(res as Map<String, dynamic>);
+      final idx = _todayVisits.indexWhere((v) => v.id == updated.id);
+      if (idx != -1) {
+        _todayVisits[idx] = updated;
+      }
       _isLoading = false;
       notifyListeners();
+      await Future.wait([fetchFieldShops(), fetchTodayStatus()]);
       return true;
     } on ApiException catch (e) {
       _errorMessage = e.message;
@@ -469,6 +533,127 @@ class AttendanceProvider extends ChangeNotifier {
       return [];
     } catch (_) {
       return [];
+    }
+  }
+
+  Future<void> fetchDutySchedules({
+    String state = 'ALL',
+    String employeeId = 'ALL',
+    String branchId = 'ALL',
+    String dutyMode = 'ALL',
+  }) async {
+    _errorMessage = null;
+    try {
+      final params = <String>[];
+      if (state.isNotEmpty && state != 'ALL') params.add('state=$state');
+      if (employeeId.isNotEmpty && employeeId != 'ALL') params.add('employee_id=$employeeId');
+      if (branchId.isNotEmpty && branchId != 'ALL') params.add('branch_id=$branchId');
+      if (dutyMode.isNotEmpty && dutyMode != 'ALL') params.add('duty_mode=$dutyMode');
+      final query = params.isNotEmpty ? '?${params.join('&')}' : '';
+      final res = await ApiClient.get('/accounts/duty-schedules/$query');
+      if (res is List) {
+        _dutySchedules = res
+            .map((e) => DutyScheduleModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+    }
+  }
+
+  Future<void> fetchMyDutySchedules() async {
+    try {
+      final res = await ApiClient.get('/accounts/duty-schedules/my-active/');
+      if (res is Map) {
+        _myActiveDutySchedule = res['active'] is Map
+            ? DutyScheduleModel.fromJson(Map<String, dynamic>.from(res['active'] as Map))
+            : null;
+        final rawUp = res['upcoming'] as List? ?? [];
+        _myUpcomingDutySchedules = rawUp
+            .map((e) => DutyScheduleModel.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<bool> createDutySchedule({
+    required List<String> employeeIds,
+    required String dutyMode,
+    required String startDate,
+    required String endDate,
+    List<String> extraPermissions = const [],
+    String notes = '',
+  }) async {
+    _errorMessage = null;
+    try {
+      await ApiClient.post('/accounts/duty-schedules/', {
+        'employee_ids': employeeIds,
+        'duty_mode': dutyMode,
+        'start_date': startDate,
+        'end_date': endDate,
+        'extra_permissions': extraPermissions,
+        'notes': notes.trim(),
+      });
+      await fetchDutySchedules();
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> updateDutySchedule({
+    required String scheduleId,
+    required String dutyMode,
+    required String startDate,
+    required String endDate,
+    List<String> extraPermissions = const [],
+    String notes = '',
+  }) async {
+    _errorMessage = null;
+    try {
+      await ApiClient.patch('/accounts/duty-schedules/$scheduleId/', {
+        'duty_mode': dutyMode,
+        'start_date': startDate,
+        'end_date': endDate,
+        'extra_permissions': extraPermissions,
+        'notes': notes.trim(),
+      });
+      await fetchDutySchedules();
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> cancelDutySchedule(String scheduleId) async {
+    _errorMessage = null;
+    try {
+      await ApiClient.post('/accounts/duty-schedules/$scheduleId/cancel/', {});
+      await fetchDutySchedules();
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+      return false;
     }
   }
 }

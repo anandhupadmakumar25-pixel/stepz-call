@@ -6,7 +6,7 @@ from apps.companies.models import Company
 from apps.accounts.models import (
     Team, EmployeeProfile, Invitation, Department,
     AttendanceRecord, FieldVisit, FieldShop, CustomRole,
-    SectionDelegation, PermissionAuditLog,
+    SectionDelegation, PermissionAuditLog, DutySchedule,
 )
 from apps.accounts.region_utils import resolve_request_country
 
@@ -442,8 +442,12 @@ class FieldVisitSerializer(serializers.ModelSerializer):
         model = FieldVisit
         fields = [
             'id', 'attendance', 'user', 'user_name',
-            'place_name', 'latitude', 'longitude', 'address',
-            'visited_at', 'remarks', 'created_at'
+            'place_name', 'contact_person', 'client_phone',
+            'latitude', 'longitude', 'address',
+            'visited_at', 'remarks',
+            'checked_out_at', 'check_out_latitude', 'check_out_longitude',
+            'check_out_address', 'check_out_remarks',
+            'created_at'
         ]
         read_only_fields = ['id', 'user', 'attendance', 'created_at']
 
@@ -557,3 +561,48 @@ class PermissionAuditLogSerializer(serializers.ModelSerializer):
             'action', 'target_model', 'target_id', 'details', 'ip_address', 'created_at',
         ]
         read_only_fields = fields
+
+
+class DutyScheduleSerializer(serializers.ModelSerializer):
+    employee_name = serializers.SerializerMethodField()
+    employee_email = serializers.CharField(source='employee.email', read_only=True)
+    employee_branch_name = serializers.CharField(source='employee.branch.name', read_only=True, default='')
+    employee_department_name = serializers.SerializerMethodField()
+    created_by_name = serializers.SerializerMethodField()
+    cancelled_by_name = serializers.SerializerMethodField()
+    live_state = serializers.CharField(read_only=True)
+    effective_permissions = serializers.ListField(read_only=True)
+
+    class Meta:
+        model = DutySchedule
+        fields = [
+            'id', 'employee', 'employee_name', 'employee_email',
+            'employee_branch_name', 'employee_department_name',
+            'created_by', 'created_by_name',
+            'duty_mode', 'start_date', 'end_date',
+            'extra_permissions', 'effective_permissions',
+            'notes', 'status', 'live_state',
+            'cancelled_by', 'cancelled_by_name', 'cancelled_at',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = [
+            'id', 'created_by', 'live_state', 'effective_permissions',
+            'cancelled_by', 'cancelled_at', 'created_at', 'updated_at',
+        ]
+
+    def get_employee_name(self, obj):
+        return obj.employee.full_name or obj.employee.email
+
+    def get_employee_department_name(self, obj):
+        prof = getattr(obj.employee, 'employee_profile', None)
+        return prof.department.name if (prof and prof.department) else ''
+
+    def get_created_by_name(self, obj):
+        if not obj.created_by:
+            return ''
+        return obj.created_by.full_name or obj.created_by.email
+
+    def get_cancelled_by_name(self, obj):
+        if not obj.cancelled_by:
+            return ''
+        return obj.cancelled_by.full_name or obj.cancelled_by.email

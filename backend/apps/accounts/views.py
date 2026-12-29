@@ -197,9 +197,10 @@ class EmployeeListCreateView(views.APIView):
                 status='ACTIVE'
             )
 
-            # Assign allowed branches
-            if data.get('allowed_branch_ids'):
-                branches = Branch.objects.filter(id__in=data['allowed_branch_ids'], company=company)
+            # Assign allowed branches (support both allowed_branch_ids and allowed_branches keys)
+            raw_allowed_branches = data.get('allowed_branch_ids') or request.data.get('allowed_branches') or []
+            if raw_allowed_branches:
+                branches = Branch.objects.filter(id__in=raw_allowed_branches, company=company)
                 profile.allowed_branches.set(branches)
             elif department and department.allowed_branches.exists():
                 profile.allowed_branches.set(department.allowed_branches.all())
@@ -312,9 +313,11 @@ class EmployeeDetailView(views.APIView):
         if 'department_id' in request.data:
             dept_id = request.data['department_id']
             profile.department = Department.objects.filter(id=dept_id, company=company).first() if dept_id else None
-        if 'allowed_branch_ids' in request.data:
-            branch_ids = request.data.get('allowed_branch_ids', [])
-            profile.allowed_branches.set(Branch.objects.filter(id__in=branch_ids, company=company))
+        if 'allowed_branch_ids' in request.data or 'allowed_branches' in request.data:
+            branch_ids = request.data.get('allowed_branch_ids')
+            if branch_ids is None:
+                branch_ids = request.data.get('allowed_branches', [])
+            profile.allowed_branches.set(Branch.objects.filter(id__in=branch_ids or [], company=company))
         if 'is_geofence_required' in request.data:
             profile.is_geofence_required = bool(request.data['is_geofence_required'])
         if 'shift_start_time' in request.data:
@@ -727,18 +730,32 @@ def _resolve_user_tracking_mode(user):
     """
     Resolve effective attendance tracking mode for a user:
     Returns (tracking_mode, department_name).
-    FIELD_STAFF if:
-      - User's department has attendance_mode == 'FIELD_STAFF', OR
-      - EmployeeProfile has is_geofence_required == False, OR
-      - Non-admin user has 'attendance.field_visit' permission.
+    Priority:
+      1. Active DutySchedule for today (start_date <= today <= end_date) overrides mode.
+      2. Department attendance_mode == 'FIELD_STAFF' or EmployeeProfile.is_geofence_required == False -> 'FIELD_STAFF'.
+      3. Department attendance_mode == 'GEOFENCE' -> 'GEOFENCE' (multi-role office staff switch via DutySchedule).
+      4. Fallback: non-admin user with 'attendance.field_visit' permission -> 'FIELD_STAFF'.
     """
     profile = getattr(user, 'employee_profile', None)
     department = profile.department if profile else None
     dept_name = department.name if department else ''
+
+    # 1. Active DutySchedule for today takes top priority
+    active_schedules = user.get_active_duty_schedules() if hasattr(user, 'get_active_duty_schedules') else []
+    if active_schedules:
+        return active_schedules[0].duty_mode, dept_name
+
+    # 2. Pure Field Staff department or geofence-exempt profile
     if department and department.attendance_mode == 'FIELD_STAFF':
         return 'FIELD_STAFF', dept_name
     if profile and profile.is_geofence_required is False:
         return 'FIELD_STAFF', dept_name
+
+    # 3. Office (GEOFENCE) department stays GEOFENCE unless scheduled for Field Duty
+    if department and department.attendance_mode == 'GEOFENCE':
+        return 'GEOFENCE', dept_name
+
+    # 4. Fallback for staff without a department
     if not user.is_company_admin and not user.is_super_admin and user.has_permission('attendance.field_visit'):
         return 'FIELD_STAFF', dept_name
     return 'GEOFENCE', dept_name
@@ -1000,6 +1017,22 @@ class AttendanceCheckOutView(views.APIView):
         att.working_hours = round(max(0.0, duration_seconds / 3600.0), 2)
         att.save()
 
+        # Auto-close any still-open FieldVisit when ending the Attendance shift
+        open_visits = FieldVisit.objects.filter(
+            attendance=att, user=user, checked_out_at__isnull=True
+        )
+        for ov in open_visits:
+            ov.checked_out_at = now
+            ov.check_out_latitude = lat
+            ov.check_out_longitude = lng
+            ov.check_out_address = address
+            if notes and not ov.check_out_remarks:
+                ov.check_out_remarks = notes
+            ov.save(update_fields=[
+                'checked_out_at', 'check_out_latitude', 'check_out_longitude',
+                'check_out_address', 'check_out_remarks',
+            ])
+
         if shop_name:
             _upsert_field_shop(
                 user.company, user, shop_name, client_phone, address, lat, lng,
@@ -1019,40 +1052,147 @@ class FieldVisitListCreateView(views.APIView):
         return Response(FieldVisitSerializer(visits, many=True).data)
 
     def post(self, request):
+        """Field Visit IN: starts a client/site visit during an active Attendance shift."""
         user = request.user
-        if not (user.is_company_admin or user.has_permission('attendance.field_visit')):
-            return Response({"error": "Permission denied: requires 'attendance.field_visit' permission."}, status=status.HTTP_403_FORBIDDEN)
+        tracking_mode, _ = _resolve_user_tracking_mode(user)
+        if not (user.is_company_admin or user.has_permission('attendance.field_visit') or tracking_mode == 'FIELD_STAFF'):
+            return Response({"error": "Permission denied: requires Field Staff access."}, status=status.HTTP_403_FORBIDDEN)
 
         company = user.company
         today = timezone.localdate()
-        att = AttendanceRecord.objects.filter(user=user, date=today).order_by('-check_in_time').first()
+        att = AttendanceRecord.objects.filter(
+            user=user, date=today, check_in_time__isnull=False, check_out_time__isnull=True
+        ).order_by('-check_in_time').first()
         if not att:
-            return Response({"error": "You must check-in before recording field visits."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"error": "Please mark your Attendance Check-In first before starting a Field Visit."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        place_name = request.data.get('place_name', '').strip()
+        open_visit = FieldVisit.objects.filter(
+            user=user, attendance__date=today, checked_out_at__isnull=True
+        ).order_by('-visited_at').first()
+        if open_visit:
+            return Response(
+                {"error": f"You are currently in a visit at '{open_visit.place_name}'. Please Visit Out first."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        place_name = (request.data.get('place_name') or request.data.get('shop_name') or '').strip()[:255]
         if not place_name:
-            return Response({"error": "Place or client name is required."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"error": "Client / site / shop name is required."}, status=status.HTTP_400_BAD_REQUEST)
 
+        field_shop_id = (request.data.get('field_shop_id') or '').strip()
+        contact_person = (request.data.get('contact_person') or '').strip()[:150]
+        client_phone = (request.data.get('client_phone') or '').strip()[:32]
         lat = request.data.get('latitude')
         lng = request.data.get('longitude')
+        is_mocked = bool(request.data.get('is_mocked', False))
+        try:
+            gps_accuracy = float(request.data.get('accuracy') or 0.0)
+        except (TypeError, ValueError):
+            gps_accuracy = 0.0
+
+        if is_mocked:
+            return Response(
+                {"error": "Mock / spoofed GPS detected. Please disable fake GPS apps."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        # Enforce 200m saved-client GPS match check when visiting an existing saved client
+        if lat is not None and lng is not None:
+            matched_shop = None
+            if field_shop_id:
+                matched_shop = FieldShop.objects.filter(company=company, id=field_shop_id).first()
+            if not matched_shop:
+                matched_shop = _find_field_shop_by_phone(company, client_phone)
+            if not matched_shop:
+                matched_shop = FieldShop.objects.filter(company=company, shop_name__iexact=place_name).first()
+            if matched_shop and matched_shop.latitude is not None and matched_shop.longitude is not None:
+                client_dist = calculate_haversine_distance(lat, lng, matched_shop.latitude, matched_shop.longitude)
+                accuracy_buffer = min(max(gps_accuracy, 0.0), 30.0) if 0 < gps_accuracy <= 100.0 else 0.0
+                effective_radius = FIELD_CLIENT_ALLOWED_RADIUS_METERS + accuracy_buffer
+                if client_dist > effective_radius:
+                    dist_label = (
+                        f"{round(client_dist / 1000.0, 2)} km"
+                        if client_dist >= 1000
+                        else f"{int(round(client_dist))}m"
+                    )
+                    return Response(
+                        {
+                            "error": (
+                                f"Location mismatch: You are {dist_label} away from saved client "
+                                f"'{matched_shop.shop_name}' (allowed radius: {int(FIELD_CLIENT_ALLOWED_RADIUS_METERS)}m). "
+                                "If this is a new client or different branch, please save it as a new client."
+                            ),
+                            "error_code": "CLIENT_LOCATION_MISMATCH",
+                        },
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+
         address = (request.data.get('address') or '').strip()
         if not address and lat is not None and lng is not None:
             address = _reverse_geocode_place(lat, lng)
-        remarks = request.data.get('remarks', '')
+        remarks = (request.data.get('remarks') or request.data.get('notes') or '').strip()
 
         visit = FieldVisit.objects.create(
             company=company,
             attendance=att,
             user=user,
             place_name=place_name,
+            contact_person=contact_person,
+            client_phone=client_phone,
             latitude=lat,
             longitude=lng,
-            address=address,
+            address=address[:255],
             visited_at=timezone.now(),
-            remarks=remarks
+            remarks=remarks,
+        )
+
+        _upsert_field_shop(
+            company, user, place_name, client_phone, address, lat, lng,
+            contact_person=contact_person,
+            increment_visit=True,
+            shop_id=field_shop_id or None,
         )
 
         return Response(FieldVisitSerializer(visit).data, status=status.HTTP_201_CREATED)
+
+
+class FieldVisitCheckOutView(views.APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        """Field Visit OUT: closes the employee's active client/site visit."""
+        user = request.user
+        today = timezone.localdate()
+        visit = FieldVisit.objects.filter(
+            user=user, attendance__date=today, checked_out_at__isnull=True
+        ).order_by('-visited_at').first()
+        if not visit:
+            return Response(
+                {"error": "No active Field Visit found. Please Visit In first."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        lat = request.data.get('latitude')
+        lng = request.data.get('longitude')
+        address = (request.data.get('address') or '').strip()
+        if not address and lat is not None and lng is not None:
+            address = _reverse_geocode_place(lat, lng)
+        remarks = (request.data.get('remarks') or request.data.get('notes') or '').strip()
+
+        visit.checked_out_at = timezone.now()
+        visit.check_out_latitude = lat
+        visit.check_out_longitude = lng
+        visit.check_out_address = address[:255]
+        visit.check_out_remarks = remarks
+        visit.save(update_fields=[
+            'checked_out_at', 'check_out_latitude', 'check_out_longitude',
+            'check_out_address', 'check_out_remarks',
+        ])
+
+        return Response(FieldVisitSerializer(visit).data, status=status.HTTP_200_OK)
 
 
 class FieldShopListView(views.APIView):
@@ -1156,6 +1296,43 @@ class FieldShopListView(views.APIView):
             }
             for k in matched_keys:
                 visit_history_map.setdefault(k, []).append(entry)
+
+        # Also include dedicated FieldVisit (Visit In / Visit Out) logs
+        fv_qs = (
+            FieldVisit.objects.filter(company=company)
+            .select_related('user', 'attendance')
+            .order_by('-visited_at')
+        )
+        if scoped_user_id is not None:
+            fv_qs = fv_qs.filter(user_id=scoped_user_id)
+        if start_date_obj is not None:
+            fv_qs = fv_qs.filter(visited_at__date__gte=start_date_obj)
+        if end_date_obj is not None:
+            fv_qs = fv_qs.filter(visited_at__date__lte=end_date_obj)
+
+        for fv in fv_qs[:600]:
+            k = (fv.place_name or '').strip().lower()
+            if not k:
+                continue
+            visited_shop_keys_for_scope.add(k)
+            dur_hrs = 0.0
+            if fv.visited_at and fv.checked_out_at:
+                dur_hrs = round(max(0.0, (fv.checked_out_at - fv.visited_at).total_seconds() / 3600.0), 2)
+            combined_notes = fv.remarks or ''
+            if fv.check_out_remarks:
+                combined_notes = f"{combined_notes}\nVisit-out: {fv.check_out_remarks}".strip()
+            visit_history_map.setdefault(k, []).append({
+                'id': str(fv.id),
+                'employee_id': str(fv.user_id),
+                'employee_name': fv.user.full_name or fv.user.email,
+                'date': str(timezone.localtime(fv.visited_at).date() if fv.visited_at else fv.attendance.date),
+                'check_in_time': fv.visited_at.isoformat() if fv.visited_at else None,
+                'check_out_time': fv.checked_out_at.isoformat() if fv.checked_out_at else None,
+                'working_hours': dur_hrs,
+                'status': 'ACTIVE' if not fv.checked_out_at else 'COMPLETED',
+                'notes': combined_notes,
+                'address': fv.address or fv.check_out_address or '',
+            })
 
         limit = 50 if search else 200
         shops = list(qs.order_by('-last_visited_at', 'shop_name')[:limit])

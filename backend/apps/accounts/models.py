@@ -179,6 +179,11 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
             if self._perm_matches(d.permissions or [], perm_key):
                 return True
 
+        # Check active DutySchedules for today (date-scheduled field/office duty + temp permissions)
+        for ds in self.get_active_duty_schedules():
+            if self._perm_matches(ds.effective_permissions, perm_key):
+                return True
+
         # Baseline fallback ONLY if no CustomRole is assigned yet
         if not active_roles:
             if self.role == 'MANAGER' and perm_key in DEFAULT_MANAGER_PERMISSIONS:
@@ -219,6 +224,11 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
                 if p == '*' or self.company.has_menu_permission(get_menu_key_for_permission(p)):
                     perms.add(p)
 
+        for ds in self.get_active_duty_schedules():
+            for p in ds.effective_permissions:
+                if p == '*' or self.company.has_menu_permission(get_menu_key_for_permission(p)):
+                    perms.add(p)
+
         if not active_roles:
             baseline = DEFAULT_MANAGER_PERMISSIONS if self.role == 'MANAGER' else (
                 DEFAULT_EMPLOYEE_PERMISSIONS if self.role == 'EMPLOYEE' else set()
@@ -228,6 +238,17 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
                     perms.add(p)
 
         return sorted(perms)
+
+    def get_active_duty_schedules(self):
+        from django.utils import timezone
+        today = timezone.localdate()
+        return list(
+            self.duty_schedules.filter(
+                status='SCHEDULED',
+                start_date__lte=today,
+                end_date__gte=today,
+            ).order_by('-created_at')
+        )
 
     def is_checkin_required(self):
         if self.is_super_admin or self.role == 'COMPANY_ADMIN' or not self.company:
@@ -553,11 +574,18 @@ class FieldVisit(TenantModel):
         related_name='field_visits'
     )
     place_name = models.CharField(max_length=255)
+    contact_person = models.CharField(max_length=150, blank=True, default='')
+    client_phone = models.CharField(max_length=32, blank=True, default='')
     latitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
     longitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
     address = models.CharField(max_length=255, blank=True)
     visited_at = models.DateTimeField()
     remarks = models.TextField(blank=True)
+    checked_out_at = models.DateTimeField(null=True, blank=True)
+    check_out_latitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    check_out_longitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    check_out_address = models.CharField(max_length=255, blank=True, default='')
+    check_out_remarks = models.TextField(blank=True, default='')
 
     class Meta:
         ordering = ['visited_at']
@@ -929,4 +957,83 @@ class PayrollReminderLog(TenantModel):
 
     class Meta:
         unique_together = ('company', 'user', 'month', 'year', 'reminder_type', 'sent_date')
+
+
+class DutySchedule(TenantModel):
+    """
+    Date-based Field Duty / Office Duty & temporary permission schedule for staff.
+    Automatically overrides the employee's check-in/out mode and grants temporary
+    permissions from start_date through end_date, then reverts automatically.
+    """
+    DUTY_MODE_CHOICES = [
+        ('FIELD_STAFF', 'Field Duty (Dynamic GPS & Client Visits)'),
+        ('GEOFENCE', 'Office Duty (Branch Geofence)'),
+    ]
+    STATUS_CHOICES = [
+        ('SCHEDULED', 'Scheduled'),
+        ('CANCELLED', 'Cancelled'),
+    ]
+
+    employee = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='duty_schedules',
+        db_index=True,
+    )
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_duty_schedules',
+    )
+    duty_mode = models.CharField(
+        max_length=20,
+        choices=DUTY_MODE_CHOICES,
+        default='FIELD_STAFF',
+        db_index=True,
+    )
+    start_date = models.DateField(db_index=True)
+    end_date = models.DateField(db_index=True)
+    extra_permissions = models.JSONField(default=list, blank=True)
+    notes = models.TextField(blank=True, default='')
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default='SCHEDULED',
+        db_index=True,
+    )
+    cancelled_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='cancelled_duty_schedules',
+    )
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-start_date', '-created_at']
+
+    @property
+    def effective_permissions(self):
+        perms = list(self.extra_permissions or [])
+        if self.duty_mode == 'FIELD_STAFF' and 'attendance.field_visit' not in perms:
+            perms.append('attendance.field_visit')
+        return perms
+
+    @property
+    def live_state(self):
+        if self.status == 'CANCELLED':
+            return 'CANCELLED'
+        from django.utils import timezone
+        today = timezone.localdate()
+        if self.start_date <= today <= self.end_date:
+            return 'ACTIVE'
+        if today < self.start_date:
+            return 'UPCOMING'
+        return 'COMPLETED'
+
+    def __str__(self):
+        return f"{self.employee.full_name} - {self.duty_mode} ({self.start_date} to {self.end_date})"
 

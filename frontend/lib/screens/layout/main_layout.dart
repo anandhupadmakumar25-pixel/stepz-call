@@ -26,6 +26,7 @@ import '../tasks/calling_tasks_screen.dart';
 import '../employees/employee_management_screen.dart';
 import '../attendance/attendance_screen.dart';
 import '../attendance/client_visits_screen.dart';
+import '../attendance/duty_schedule_screen.dart';
 import '../admin/data_cleanup_screen.dart';
 import '../companies/company_directory_screen.dart';
 import '../admin/plan_management_screen.dart';
@@ -414,6 +415,24 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
         );
       }
 
+      // Duty & Permission Schedule (Admins / Managers / Permitted Staff)
+      if (user.hasMenuPermission('attendance') &&
+          (user.isSuperAdmin ||
+              user.isCompanyAdmin ||
+              user.isManager ||
+              user.hasPermission('attendance.schedule_duty'))) {
+        navItems.add(
+          _NavItem(
+            section: 'HR & ORGANIZATION',
+            title: 'Duty Schedule',
+            icon: Icons.event_available_outlined,
+            activeIcon: Icons.event_available_rounded,
+            routeKey: 'duty_schedule',
+            screen: const DutyScheduleScreen(),
+          ),
+        );
+      }
+
       // Leave, Holidays & Payroll
       if (user.hasMenuPermission('leave') || user.hasMenuPermission('payroll')) {
         final delegated = user.isDelegatedFor('attendance_leave') || user.isDelegatedFor('payroll');
@@ -796,6 +815,16 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
             child: Column(
               crossAxisAlignment: collapsed ? CrossAxisAlignment.center : CrossAxisAlignment.start,
               children: [
+                if (collapsed) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: TelecallerLogo(
+                      isDark: false,
+                      iconOnly: true,
+                      iconSize: 30,
+                    ),
+                  ),
+                ],
                 Row(
                   mainAxisAlignment: collapsed ? MainAxisAlignment.center : MainAxisAlignment.spaceBetween,
                   children: [

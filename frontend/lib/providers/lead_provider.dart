@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/network/api_client.dart';
 import '../models/lead_model.dart';
 import '../models/customer_model.dart';
+import '../models/daily_work_report_model.dart';
 
 class LeadProvider extends ChangeNotifier {
   List<LeadModel> _leads = [];
@@ -16,6 +17,8 @@ class LeadProvider extends ChangeNotifier {
   List<CallingTaskModel> _tasks = [];
   CallingTaskModel? _selectedTask;
   List<LeadModel> _taskLeads = [];
+  List<DailyWorkReportModel> _dailyWorkReports = [];
+  List<DailyWorkReportModel> _personalNotes = [];
 
   ImportBatchModel? _activeImportBatch;
   bool _isImporting = false;
@@ -34,6 +37,8 @@ class LeadProvider extends ChangeNotifier {
   bool get isLoadingTaskDetail => _isLoading;
   int get totalCount => _leads.length;
   List<LeadModel> get taskLeads => _taskLeads;
+  List<DailyWorkReportModel> get dailyWorkReports => _dailyWorkReports;
+  List<DailyWorkReportModel> get personalNotes => _personalNotes;
   ImportBatchModel? get activeImportBatch => _activeImportBatch;
   bool get isImporting => _isImporting;
 
@@ -727,5 +732,129 @@ class LeadProvider extends ChangeNotifier {
       notifyListeners();
     }
     return false;
+  }
+
+  Future<void> fetchDailyWorkReports({
+    bool mineOnly = false,
+    String? dateFrom,
+    String? dateTo,
+    String? employeeId,
+    String? branchId,
+    String? status,
+  }) async {
+    try {
+      final params = <String>[];
+      if (mineOnly) params.add('mine=true');
+      if (dateFrom != null && dateFrom.isNotEmpty) params.add('date_from=$dateFrom');
+      if (dateTo != null && dateTo.isNotEmpty) params.add('date_to=$dateTo');
+      if (employeeId != null && employeeId.isNotEmpty && employeeId != 'ALL') {
+        params.add('employee_id=$employeeId');
+      }
+      if (branchId != null && branchId.isNotEmpty && branchId != 'ALL') {
+        params.add('branch_id=$branchId');
+      }
+      if (status != null && status.isNotEmpty && status != 'ALL') {
+        params.add('status=$status');
+      }
+      final query = params.isNotEmpty ? '?${params.join('&')}' : '';
+      final res = await ApiClient.get('/leads/daily-work-reports/$query');
+      if (res is List) {
+        _dailyWorkReports = res
+            .map((e) => DailyWorkReportModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<bool> createDailyWorkReport({
+    String? taskId, // null or 'OTHER' for Other / General Work
+    String workTitle = '',
+    required String summary,
+    String status = 'COMPLETED',
+    String? workDate,
+  }) async {
+    _errorMessage = null;
+    try {
+      final res = await ApiClient.post('/leads/daily-work-reports/', {
+        'task_id': (taskId == null || taskId.isEmpty) ? 'OTHER' : taskId,
+        'work_title': workTitle.trim(),
+        'summary': summary.trim(),
+        'status': status,
+        if (workDate != null && workDate.isNotEmpty) 'work_date': workDate,
+      });
+      if (res is Map<String, dynamic>) {
+        final created = DailyWorkReportModel.fromJson(res);
+        _dailyWorkReports = [created, ..._dailyWorkReports];
+        notifyListeners();
+        return true;
+      }
+      return false;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> deleteDailyWorkReport(String reportId) async {
+    _errorMessage = null;
+    try {
+      await ApiClient.delete('/leads/daily-work-reports/$reportId/');
+      _dailyWorkReports.removeWhere((r) => r.id == reportId);
+      _personalNotes.removeWhere((r) => r.id == reportId);
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> fetchPersonalNotes() async {
+    try {
+      final res = await ApiClient.get('/leads/daily-work-reports/?is_private=true');
+      if (res is List) {
+        _personalNotes = res
+            .map((e) => DailyWorkReportModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<bool> createPersonalNote({
+    String title = '',
+    required String content,
+  }) async {
+    _errorMessage = null;
+    try {
+      final res = await ApiClient.post('/leads/daily-work-reports/', {
+        'is_private': true,
+        'work_title': title.trim().isNotEmpty ? title.trim() : 'Personal Note',
+        'summary': content.trim(),
+        'status': 'COMPLETED',
+      });
+      if (res is Map<String, dynamic>) {
+        final created = DailyWorkReportModel.fromJson(res);
+        _personalNotes = [created, ..._personalNotes];
+        notifyListeners();
+        return true;
+      }
+      return false;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+      return false;
+    }
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_theme.dart';
@@ -10,6 +11,7 @@ import '../../core/widgets/glass/glass_card.dart';
 import '../../core/widgets/glass/glass_scaffold.dart';
 import '../../core/widgets/glass/gradient_button.dart';
 import '../../models/lead_model.dart';
+import '../../models/daily_work_report_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/employee_provider.dart';
 import '../../providers/lead_provider.dart';
@@ -32,6 +34,7 @@ class CallingTasksScreen extends StatefulWidget {
 }
 
 class _CallingTasksScreenState extends State<CallingTasksScreen> {
+  int _activeTab = 0; // 0 = Assigned Tasks, 1 = Daily Work Reports
   String _selectedBranch = 'ALL';
   String _selectedRole = 'ALL';
   String _selectedStatus = 'ALL';
@@ -63,6 +66,12 @@ class _CallingTasksScreenState extends State<CallingTasksScreen> {
       assignedToId: _selectedEmployeeId,
       status: _selectedStatus,
       search: _searchQuery,
+    );
+    leadProvider.fetchDailyWorkReports(
+      dateFrom: _dateFrom,
+      dateTo: _dateTo,
+      branchId: _selectedBranch,
+      employeeId: _selectedEmployeeId,
     );
     context.read<EmployeeProvider>().fetchEmployees();
   }
@@ -569,9 +578,31 @@ class _CallingTasksScreenState extends State<CallingTasksScreen> {
             ),
             const SizedBox(height: 14),
 
-            // Tasks ExpansionTile List
+            // View Switcher: Assigned Tasks vs Daily Work Reports
+            Row(
+              children: [
+                _buildViewTabPill(
+                  label: 'Assigned Tasks (${tasks.length})',
+                  icon: Icons.assignment_turned_in_outlined,
+                  selected: _activeTab == 0,
+                  onTap: () => setState(() => _activeTab = 0),
+                ),
+                const SizedBox(width: 8),
+                _buildViewTabPill(
+                  label: 'Daily Work Reports (${leadProvider.dailyWorkReports.length})',
+                  icon: Icons.edit_note_rounded,
+                  selected: _activeTab == 1,
+                  onTap: () => setState(() => _activeTab = 1),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            // Tasks ExpansionTile List OR Daily Work Reports List
             Expanded(
-              child: leadProvider.isLoading && tasks.isEmpty
+              child: _activeTab == 1
+                  ? _buildDailyReportsList(leadProvider.dailyWorkReports, isMobile)
+                  : leadProvider.isLoading && tasks.isEmpty
                   ? const Center(child: CircularProgressIndicator())
                   : tasks.isEmpty
                       ? GlassCard(
@@ -867,6 +898,208 @@ class _CallingTasksScreenState extends State<CallingTasksScreen> {
         style: GoogleFonts.inter(
             fontSize: 9.5, fontWeight: FontWeight.w800, color: color),
       ),
+    );
+  }
+
+  Widget _buildViewTabPill({
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF0F172A) : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected ? const Color(0xFF0F172A) : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: selected ? Colors.white : const Color(0xFF475569)),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: selected ? Colors.white : const Color(0xFF334155),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDailyReportsList(List<DailyWorkReportModel> allReports, bool isMobile) {
+    final q = _searchQuery.trim().toLowerCase();
+    final reports = allReports.where((r) {
+      if (q.isEmpty) return true;
+      return r.employeeName.toLowerCase().contains(q) ||
+          r.workTitle.toLowerCase().contains(q) ||
+          r.summary.toLowerCase().contains(q) ||
+          r.employeeBranchName.toLowerCase().contains(q);
+    }).toList();
+
+    if (reports.isEmpty) {
+      return GlassCard(
+        opacity: 0.96,
+        borderRadius: BorderRadius.circular(16),
+        borderColor: const Color(0xFFE2E8F0),
+        padding: const EdgeInsets.all(28),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.edit_note_rounded, size: 46, color: Color(0xFF94A3B8)),
+              const SizedBox(height: 10),
+              Text(
+                'No Daily Work Reports Found',
+                style: GoogleFonts.inter(
+                    fontSize: 15, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Daily work updates submitted by staff from their dashboard will appear here.',
+                style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF64748B)),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    Color stColor(String st) {
+      switch (st.toUpperCase()) {
+        case 'COMPLETED':
+          return const Color(0xFF059669);
+        case 'BLOCKED':
+          return const Color(0xFFDC2626);
+        default:
+          return const Color(0xFF2563EB);
+      }
+    }
+
+    return ListView.separated(
+      itemCount: reports.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (_, idx) {
+        final r = reports[idx];
+        final color = stColor(r.status);
+        final timeStr = r.createdAt != null
+            ? DateFormat('dd MMM yyyy, hh:mm a').format(r.createdAt!.toLocal())
+            : r.workDate;
+        return GlassCard(
+          opacity: 0.97,
+          borderRadius: BorderRadius.circular(14),
+          borderColor: const Color(0xFFE2E8F0),
+          padding: EdgeInsets.all(isMobile ? 12 : 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 16,
+                    backgroundColor: const Color(0xFFEFF6FF),
+                    child: Text(
+                      r.employeeName.isNotEmpty ? r.employeeName[0].toUpperCase() : 'S',
+                      style: GoogleFonts.inter(
+                          fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF2563EB)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                r.employeeName,
+                                style: GoogleFonts.inter(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: const Color(0xFF0F172A)),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (r.employeeBranchName.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              Text(
+                                '• ${r.employeeBranchName}',
+                                style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF64748B)),
+                              ),
+                            ],
+                          ],
+                        ),
+                        Text(
+                          timeStr,
+                          style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF94A3B8)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: color.withValues(alpha: 0.3)),
+                    ),
+                    child: Text(
+                      r.status.replaceAll('_', ' '),
+                      style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w800, color: color),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: r.isOtherWork ? const Color(0xFFF1F5F9) : const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      r.isOtherWork ? 'Other / General Work' : 'Assigned Task',
+                      style: GoogleFonts.inter(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: r.isOtherWork ? const Color(0xFF475569) : const Color(0xFF1D4ED8),
+                      ),
+                    ),
+                  ),
+                  Text(
+                    r.workTitle,
+                    style: GoogleFonts.inter(
+                        fontSize: 13, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                r.summary,
+                style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF334155), height: 1.4),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 

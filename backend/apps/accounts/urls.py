@@ -13,6 +13,7 @@ from apps.accounts.views import (
     AttendanceCheckInView,
     AttendanceCheckOutView,
     FieldVisitListCreateView,
+    FieldVisitCheckOutView,
     FieldShopListView,
     FieldShopDetailView,
     FieldShopConvertView,
@@ -25,6 +26,12 @@ from apps.accounts.views import (
     SectionDelegationListCreateView,
     SectionDelegationRevokeView,
     PermissionAuditLogListView,
+)
+from apps.accounts.views_duty_schedule import (
+    DutyScheduleListCreateView,
+    DutyScheduleDetailView,
+    DutyScheduleCancelView,
+    MyDutySchedulesView,
 )
 from apps.accounts.views_hr import (
     CompanyHolidayListCreateView,
@@ -62,11 +69,16 @@ urlpatterns = [
     path('attendance/check-in/', AttendanceCheckInView.as_view(), name='attendance_check_in'),
     path('attendance/check-out/', AttendanceCheckOutView.as_view(), name='attendance_check_out'),
     path('attendance/field-visits/', FieldVisitListCreateView.as_view(), name='attendance_field_visits'),
+    path('attendance/field-visits/out/', FieldVisitCheckOutView.as_view(), name='attendance_field_visit_out'),
     path('attendance/field-shops/', FieldShopListView.as_view(), name='attendance_field_shops'),
     path('attendance/field-shops/<uuid:pk>/', FieldShopDetailView.as_view(), name='attendance_field_shop_detail'),
     path('attendance/field-shops/<uuid:pk>/convert/', FieldShopConvertView.as_view(), name='attendance_field_shop_convert'),
     path('attendance/today/', AttendanceTodayView.as_view(), name='attendance_today'),
     path('attendance/records/', AttendanceAdminRecordsView.as_view(), name='attendance_admin_records'),
+    path('duty-schedules/', DutyScheduleListCreateView.as_view(), name='duty_schedule_list_create'),
+    path('duty-schedules/my-active/', MyDutySchedulesView.as_view(), name='duty_schedule_my_active'),
+    path('duty-schedules/<uuid:pk>/', DutyScheduleDetailView.as_view(), name='duty_schedule_detail'),
+    path('duty-schedules/<uuid:pk>/cancel/', DutyScheduleCancelView.as_view(), name='duty_schedule_cancel'),
     path('teams/', TeamListCreateView.as_view(), name='team_list_create'),
     path('teams/<uuid:pk>/', TeamDetailView.as_view(), name='team_detail'),
     path('permissions/catalog/', PermissionCatalogView.as_view(), name='permission_catalog'),

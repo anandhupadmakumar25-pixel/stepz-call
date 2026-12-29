@@ -10,6 +10,7 @@ import 'glass/gradient_button.dart';
 import 'glass/animated_status_badge.dart';
 import '../services/location_service.dart';
 import '../../providers/attendance_provider.dart';
+import '../../providers/dashboard_provider.dart';
 import '../../providers/lead_provider.dart';
 import '../../models/attendance_model.dart';
 import '../../models/lead_model.dart';
@@ -245,7 +246,7 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                isCheckOut ? 'Field Staff Check-Out' : 'Field Staff Check-In',
+                                isCheckOut ? 'Field Visit Out' : 'Field Visit In',
                                 style: GoogleFonts.inter(fontSize: 15.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
                               ),
                               Text(
@@ -647,9 +648,9 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),
-                          icon: Icon(isCheckOut ? Icons.logout_rounded : Icons.fingerprint_rounded, size: 17),
+                          icon: Icon(isCheckOut ? Icons.logout_rounded : Icons.login_rounded, size: 17),
                           label: Text(
-                            isCheckOut ? 'Confirm Check Out' : 'Confirm Check In',
+                            isCheckOut ? 'Confirm Visit Out' : 'Confirm Visit In',
                             style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700),
                           ),
                           onPressed: (submitted || (!isCheckOut && locationMismatchMeters != null))
@@ -791,52 +792,198 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
     if (!mounted) return;
 
     final attP = context.read<AttendanceProvider>();
-    String fieldShopId = '';
-    String shopName = '';
-    String contactPerson = '';
-    String clientPhone = '';
-    String notes = '';
-    String addressLabel = isFieldStaff
+    final String addressLabel = isFieldStaff
         ? ''
         : (_closestBranch != null ? '${_closestBranch!.name} Perimeter' : 'Live GPS Check-in');
-
-    if (isFieldStaff) {
-      final shopData = await _showFieldShopPopup(isCheckOut: false);
-      if (shopData == null || !mounted) return;
-      fieldShopId = shopData['field_shop_id'] ?? '';
-      shopName = shopData['shop_name'] ?? '';
-      contactPerson = shopData['contact_person'] ?? '';
-      clientPhone = shopData['client_phone'] ?? '';
-      addressLabel = shopData['address'] ?? '';
-      notes = shopData['notes'] ?? '';
-    }
 
     final ok = await attP.checkIn(
       latitude: _currentPosition!.latitude,
       longitude: _currentPosition!.longitude,
       address: addressLabel,
-      shopName: shopName,
-      fieldShopId: fieldShopId,
-      contactPerson: contactPerson,
-      clientPhone: clientPhone,
-      notes: notes,
       accuracy: _currentPosition!.accuracy,
       isMocked: _currentPosition!.isMocked,
     );
 
     if (ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Punch-in successfully recorded! Shift started.'),
+        SnackBar(
+          content: Text(isFieldStaff
+              ? 'Attendance Check-In recorded! You can now tap "Visit In" at client locations.'
+              : 'Attendance Check-In recorded! Shift started.'),
           backgroundColor: AppColors.success,
         ),
       );
       await attP.fetchTodayStatus();
+      if (mounted) {
+        context.read<DashboardProvider>().fetchTelecallerDashboard();
+      }
       widget.onAttendanceChanged?.call();
     } else if (attP.errorMessage != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(attP.errorMessage!), backgroundColor: AppColors.neonCoral),
       );
+    }
+  }
+
+  Future<void> _handleVisitIn() async {
+    if (_isPunchBusy) return;
+    setState(() => _isPunchBusy = true);
+    try {
+      await _detectLocation();
+      if (!mounted) return;
+      if (_currentPosition == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(_gpsError ?? 'Live GPS location is required for Field Visit In.'),
+            backgroundColor: AppColors.neonCoral,
+          ),
+        );
+        return;
+      }
+      if (_currentPosition!.isMocked) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Mock / spoofed GPS detected. Please disable fake GPS apps.'),
+            backgroundColor: AppColors.neonCoral,
+          ),
+        );
+        return;
+      }
+      final shopData = await _showFieldShopPopup(isCheckOut: false);
+      if (shopData == null || !mounted) return;
+      final attP = context.read<AttendanceProvider>();
+      final ok = await attP.recordFieldVisit(
+        placeName: shopData['shop_name'] ?? '',
+        fieldShopId: shopData['field_shop_id'] ?? '',
+        contactPerson: shopData['contact_person'] ?? '',
+        clientPhone: shopData['client_phone'] ?? '',
+        latitude: _currentPosition!.latitude,
+        longitude: _currentPosition!.longitude,
+        address: shopData['address'] ?? '',
+        remarks: shopData['notes'] ?? '',
+        accuracy: _currentPosition!.accuracy,
+        isMocked: _currentPosition!.isMocked,
+      );
+      if (ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Visit In recorded at "${shopData['shop_name']}"!'),
+            backgroundColor: const Color(0xFF059669),
+          ),
+        );
+        context.read<DashboardProvider>().fetchTelecallerDashboard();
+        widget.onAttendanceChanged?.call();
+      } else if (attP.errorMessage != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(attP.errorMessage!), backgroundColor: AppColors.neonCoral),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isPunchBusy = false);
+    }
+  }
+
+  Future<void> _handleVisitOut() async {
+    if (_isPunchBusy) return;
+    setState(() => _isPunchBusy = true);
+    try {
+      await _detectLocation();
+      if (!mounted) return;
+      final attP = context.read<AttendanceProvider>();
+      final activeVisit = attP.activeFieldVisit;
+      if (activeVisit == null) return;
+
+      final noteCtrl = TextEditingController();
+      final confirmed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              const Icon(Icons.logout_rounded, color: AppColors.neonCoral, size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Field Visit Out',
+                  style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0F9FF),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFBAE6FD)),
+                ),
+                child: Text(
+                  'Client / Site: ${activeVisit.placeName}',
+                  style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700, color: const Color(0xFF0369A1)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteCtrl,
+                maxLines: 3,
+                style: GoogleFonts.inter(fontSize: 12.5),
+                decoration: InputDecoration(
+                  labelText: 'Visit Out Notes / Outcome (Optional)',
+                  hintText: 'e.g. Demo completed, quotation requested, follow-up next week...',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.neonCoral,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              icon: const Icon(Icons.logout_rounded, size: 16),
+              label: const Text('Confirm Visit Out'),
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
+        ),
+      );
+      final outRemarks = noteCtrl.text.trim();
+      noteCtrl.dispose();
+
+      if (confirmed != true || !mounted) return;
+      final ok = await attP.checkOutFieldVisit(
+        latitude: _currentPosition?.latitude,
+        longitude: _currentPosition?.longitude,
+        remarks: outRemarks,
+      );
+      if (ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Visit Out completed for "${activeVisit.placeName}"!'),
+            backgroundColor: const Color(0xFF059669),
+          ),
+        );
+        context.read<DashboardProvider>().fetchTelecallerDashboard();
+        widget.onAttendanceChanged?.call();
+      } else if (attP.errorMessage != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(attP.errorMessage!), backgroundColor: AppColors.neonCoral),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isPunchBusy = false);
     }
   }
 
@@ -877,21 +1024,46 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
     String outNotes = '';
 
     if (attP.isFieldStaff) {
-      final cur = attP.todayAttendance;
-      final shopData = await _showFieldShopPopup(
-        isCheckOut: true,
-        isEarlyCheckout: isEarlyCheckout,
-        shiftEnd: endStr,
-        initialShopName: cur?.checkInShopName ?? '',
-        initialClientPhone: cur?.checkInClientPhone ?? '',
-        initialAddress: cur?.checkInAddress ?? '',
+      final activeVisit = attP.activeFieldVisit;
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              const Icon(Icons.logout_rounded, color: AppColors.neonCoral, size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Confirm Attendance Check Out?',
+                  style: GoogleFonts.inter(color: const Color(0xFF0F172A), fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            activeVisit != null
+                ? 'You have an active Field Visit at "${activeVisit.placeName}". Ending your Attendance shift will also close that visit.'
+                : 'Are you sure you want to end your daily Attendance shift?',
+            style: GoogleFonts.inter(color: const Color(0xFF475569), fontSize: 13, height: 1.4),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.neonCoral,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Check Out'),
+            ),
+          ],
+        ),
       );
-      if (shopData == null || !mounted) return;
-      shopName = shopData['shop_name'] ?? '';
-      contactPerson = shopData['contact_person'] ?? '';
-      clientPhone = shopData['client_phone'] ?? '';
-      outAddress = shopData['address'] ?? '';
-      outNotes = shopData['notes'] ?? '';
+      if (confirm != true || !mounted) return;
     } else {
       final reasonCtrl = TextEditingController();
       String? dialogError;
@@ -1310,6 +1482,94 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                       ),
               ],
             ),
+            if (isFieldStaff) ...[
+              const SizedBox(height: 12),
+              Builder(
+                builder: (_) {
+                  final activeVisit = attP.activeFieldVisit;
+                  final visitCount = attP.todayVisits.length;
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: activeVisit != null
+                          ? const Color(0xFFF0FDF4)
+                          : const Color(0xFFF0F9FF),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: activeVisit != null
+                            ? const Color(0xFF86EFAC)
+                            : const Color(0xFFBAE6FD),
+                      ),
+                    ),
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              activeVisit != null ? Icons.storefront_rounded : Icons.location_on_outlined,
+                              size: 18,
+                              color: activeVisit != null ? const Color(0xFF059669) : const Color(0xFF0284C7),
+                            ),
+                            const SizedBox(width: 8),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  activeVisit != null
+                                      ? 'In Visit: ${activeVisit.placeName}'
+                                      : 'Field Visits ($visitCount today)',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: const Color(0xFF0F172A),
+                                  ),
+                                ),
+                                Text(
+                                  activeVisit != null
+                                      ? 'Visit In at ${activeVisit.visitedAt != null ? DateFormat('hh:mm a').format(activeVisit.visitedAt!.toLocal()) : '--:--'}'
+                                      : 'Tap "Visit In" when you arrive at a client or site',
+                                  style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF475569)),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        SizedBox(
+                          height: 36,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: activeVisit != null
+                                  ? AppColors.neonCoral
+                                  : const Color(0xFF0284C7),
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                            ),
+                            onPressed: (attP.isLoading || _isPunchBusy)
+                                ? null
+                                : (activeVisit != null ? _handleVisitOut : _handleVisitIn),
+                            icon: Icon(
+                              activeVisit != null ? Icons.logout_rounded : Icons.login_rounded,
+                              size: 16,
+                            ),
+                            label: Text(
+                              activeVisit != null ? 'Visit Out' : 'Visit In',
+                              style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
           ] else ...[
             // Status: Checked Out -> Show Today's Logged Hours + Allow Re-Check-In
             Container(

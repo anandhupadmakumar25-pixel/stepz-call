@@ -314,8 +314,15 @@ class TelecallerDashboardMetricsView(views.APIView):
             ).values('lead_id').distinct().count()
         )
 
+        from apps.accounts.models import FieldVisit
         visit_start = _period_start(today, visit_target_period)
-        visits_in_period = (
+        fv_count = FieldVisit.objects.filter(
+            company=company,
+            user=user,
+            visited_at__date__gte=visit_start,
+            visited_at__date__lte=today,
+        ).count()
+        legacy_att_visits = (
             AttendanceRecord.objects.filter(
                 company=company,
                 user=user,
@@ -325,6 +332,7 @@ class TelecallerDashboardMetricsView(views.APIView):
             .exclude(check_in_shop_name='', check_out_shop_name='')
             .count()
         )
+        visits_in_period = fv_count + legacy_att_visits
 
         my_quotations_count = Quotation.objects.filter(
             company=company, created_by=user, is_deleted=False

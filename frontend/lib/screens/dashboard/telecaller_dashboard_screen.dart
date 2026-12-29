@@ -12,6 +12,7 @@ import '../../providers/attendance_provider.dart';
 import '../../core/widgets/stepz_punch_widget.dart';
 import '../../models/lead_model.dart';
 import '../tasks/calling_tasks_screen.dart';
+import '../tasks/daily_work_update_card.dart';
 import '../callbacks/callback_screen.dart';
 import '../leads/lead_directory_screen.dart';
 import '../attendance/client_visits_screen.dart';
@@ -40,11 +41,15 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
 
   void _loadData() {
     context.read<DashboardProvider>().fetchTelecallerDashboard();
-    context.read<LeadProvider>().fetchTasks();
-    context.read<LeadProvider>().fetchLeads();
+    final leadP = context.read<LeadProvider>();
+    leadP.fetchTasks();
+    leadP.fetchLeads();
+    leadP.fetchDailyWorkReports(mineOnly: true);
+    leadP.fetchPersonalNotes();
     final attP = context.read<AttendanceProvider>();
     attP.fetchTodayStatus();
     attP.fetchFieldShops();
+    attP.fetchMyDutySchedules();
   }
 
   String _getGreeting() {
@@ -133,6 +138,19 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
         hasCallTarget;
     final bool canCallbacks =
         (user?.hasAnyPermission(['callbacks.view', 'callbacks.manage']) ?? false) || canLeads;
+    final bool canTasks = user?.hasAnyPermission([
+          'tasks.view',
+          'tasks.view_own',
+          'tasks.view_assigned',
+          'tasks.execute',
+          'tasks.manage',
+        ]) ??
+        false;
+    final String roleSubtitle = attP.isFieldStaff
+        ? 'On Field Duty • Client Visits & GPS Tracking'
+        : (canCalls || canLeads)
+            ? 'Ready for outbound dials'
+            : 'Task & Daily Work Overview';
 
     return RefreshIndicator(
       color: const Color(0xFF2563EB),
@@ -159,13 +177,89 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
               userName: userName,
               companyName: companyName,
               branchName: branchName,
+              roleSubtitle: roleSubtitle,
               isMobile: isMobile,
               isDesktop: isDesktop,
               canViewTasks: !isMenuLockedByCheckin &&
                   (user?.hasMenuPermission('tasks') ?? false) &&
-                  (user?.hasPermission('tasks.view') ?? false),
+                  canTasks,
             ),
             const SizedBox(height: 14),
+
+            // Active or Upcoming Duty Schedule Banner
+            if (attP.myActiveDutySchedule != null || attP.myUpcomingDutySchedules.isNotEmpty) ...[
+              Builder(
+                builder: (_) {
+                  final active = attP.myActiveDutySchedule;
+                  final sched = active ?? attP.myUpcomingDutySchedules.first;
+                  final isActive = active != null;
+                  final isField = sched.isFieldDuty;
+                  final Color accent = isActive
+                      ? (isField ? const Color(0xFF0284C7) : const Color(0xFF7C3AED))
+                      : const Color(0xFFD97706);
+                  final Color bg = isActive
+                      ? (isField ? const Color(0xFFF0F9FF) : const Color(0xFFF5F3FF))
+                      : const Color(0xFFFFFBEB);
+                  final dateLabel = sched.startDate == sched.endDate
+                      ? sched.startDate
+                      : '${sched.startDate} to ${sched.endDate}';
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    decoration: BoxDecoration(
+                      color: bg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: accent.withValues(alpha: 0.35)),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Icon(
+                            isField ? Icons.directions_car_filled_rounded : Icons.apartment_rounded,
+                            size: 18,
+                            color: accent,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                isActive
+                                    ? '${isField ? 'Field Duty' : 'Office Duty'} Active ($dateLabel)'
+                                    : 'Upcoming ${isField ? 'Field Duty' : 'Office Duty'} Scheduled ($dateLabel)',
+                                style: GoogleFonts.inter(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF0F172A),
+                                ),
+                              ),
+                              Text(
+                                sched.notes.isNotEmpty
+                                    ? sched.notes
+                                    : (isField
+                                        ? 'Dynamic GPS check-in & Client Visits are automatically enabled for these dates.'
+                                        : 'Office Branch Geofence check-in is scheduled for these dates.'),
+                                style: GoogleFonts.inter(
+                                  fontSize: 11.5,
+                                  color: const Color(0xFF475569),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+            ],
 
             // Side-by-side Attendance & Dynamic Target Pacing on Desktop/Tablet
             LayoutBuilder(
@@ -181,13 +275,15 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                 if (!showPunch && pacingCard != null) return pacingCard;
                 if (pacingCard == null) return const StepzPunchWidget();
                 if (c.maxWidth >= 900) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Expanded(flex: 5, child: StepzPunchWidget()),
-                      const SizedBox(width: 14),
-                      Expanded(flex: 7, child: pacingCard),
-                    ],
+                  return IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Expanded(flex: 5, child: StepzPunchWidget()),
+                        const SizedBox(width: 14),
+                        Expanded(flex: 7, child: pacingCard),
+                      ],
+                    ),
                   );
                 }
                 return Column(
@@ -321,7 +417,11 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
                       ],
                     );
                   },
-                ),
+                )
+              else if (canTasks)
+                _buildMyTasksWorkspaceCard(context, isMobile),
+              const SizedBox(height: 16),
+              DailyWorkUpdateCard(isMobile: isMobile),
               const SizedBox(height: 24),
             ],
           ],
@@ -374,6 +474,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
     required String userName,
     required String companyName,
     required String? branchName,
+    String roleSubtitle = 'Ready for outbound dials',
     required bool isMobile,
     required bool isDesktop,
     bool canViewTasks = true,
@@ -386,7 +487,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildHeaderIdentity(greeting, userName, companyName, branchName),
+                _buildHeaderIdentity(greeting, userName, companyName, branchName, roleSubtitle),
                 if (canViewTasks) ...[
                   const SizedBox(height: 12),
                   SizedBox(
@@ -413,7 +514,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(
-                  child: _buildHeaderIdentity(greeting, userName, companyName, branchName),
+                  child: _buildHeaderIdentity(greeting, userName, companyName, branchName, roleSubtitle),
                 ),
                 if (canViewTasks) ...[
                   const SizedBox(width: 16),
@@ -439,7 +540,8 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
     );
   }
 
-  Widget _buildHeaderIdentity(String greeting, String userName, String companyName, String? branchName) {
+  Widget _buildHeaderIdentity(
+      String greeting, String userName, String companyName, String? branchName, String roleSubtitle) {
     return Row(
       children: [
         Container(
@@ -519,7 +621,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
               ),
               const SizedBox(height: 3),
               Text(
-                '$companyName${branchName != null ? ' • $branchName' : ''} • Ready for outbound dials',
+                '$companyName${branchName != null ? ' • $branchName' : ''} • $roleSubtitle',
                 style: GoogleFonts.inter(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
@@ -865,12 +967,87 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
         dash.telecallerDailyTarget > 0;
     final canLeads = user?.hasAnyPermission(['leads.view', 'leads.view_assigned', 'leads.view_all', 'leads.create']) ?? false;
     final canCallbacks = (user?.hasAnyPermission(['callbacks.view', 'callbacks.manage']) ?? false) || canLeads;
-    final canTasks = user?.hasAnyPermission(['tasks.view', 'tasks.view_assigned', 'tasks.execute', 'tasks.manage']) ?? false;
+    final canTasks = user?.hasAnyPermission(['tasks.view', 'tasks.view_own', 'tasks.view_assigned', 'tasks.execute', 'tasks.manage']) ?? false;
     final canBilling = user?.hasAnyPermission(['quotations.view', 'quotations.create', 'invoices.view', 'billing.view']) ?? false;
+
+    final bool isTaskOnlyStaff = canTasks && !canFieldVisits && !canCalls && !canLeads && !canCallbacks;
 
     final List<_StatCardItem> cards = [];
 
-    if (canFieldVisits) {
+    if (isTaskOnlyStaff) {
+      final completedTasksCount = leadP.tasks.where((t) => t.status == 'COMPLETED').length;
+      final highPriorityCount = leadP.tasks
+          .where((t) =>
+              t.status != 'COMPLETED' &&
+              t.status != 'CANCELLED' &&
+              (t.priority.toUpperCase() == 'HIGH' || t.priority.toUpperCase() == 'URGENT'))
+          .length;
+      cards.addAll([
+        _StatCardItem(
+          title: 'Pending Tasks',
+          value: '$pendingTasksCount',
+          subtitle: '${leadP.tasks.length} total assigned',
+          icon: Icons.assignment_outlined,
+          badge: 'Active',
+          badgeColor: const Color(0xFF2563EB),
+          accentGradient: const [Color(0xFF2563EB), Color(0xFF60A5FA)],
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const CallingTasksScreen()),
+            ).then((_) {
+              if (mounted) _loadData();
+            });
+          },
+        ),
+        _StatCardItem(
+          title: 'Completed Tasks',
+          value: '$completedTasksCount',
+          subtitle: 'Finished & submitted',
+          icon: Icons.task_alt_rounded,
+          badge: 'Done',
+          badgeColor: const Color(0xFF059669),
+          accentGradient: const [Color(0xFF059669), Color(0xFF34D399)],
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const CallingTasksScreen()),
+            ).then((_) {
+              if (mounted) _loadData();
+            });
+          },
+        ),
+        _StatCardItem(
+          title: 'High Priority',
+          value: '$highPriorityCount',
+          subtitle: highPriorityCount > 0 ? 'Needs attention' : 'All under control',
+          icon: Icons.priority_high_rounded,
+          badge: highPriorityCount > 0 ? 'Urgent' : 'Clear',
+          badgeColor: highPriorityCount > 0 ? const Color(0xFFDC2626) : const Color(0xFF059669),
+          accentGradient: highPriorityCount > 0
+              ? const [Color(0xFFDC2626), Color(0xFFF87171)]
+              : const [Color(0xFF059669), Color(0xFF34D399)],
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const CallingTasksScreen()),
+            ).then((_) {
+              if (mounted) _loadData();
+            });
+          },
+        ),
+        _StatCardItem(
+          title: 'Hours Today',
+          value: '${attP.totalHoursToday.toStringAsFixed(1)}h',
+          subtitle: '${attP.sessionsTodayCount} punch session(s)',
+          icon: Icons.schedule_rounded,
+          badge: 'Attendance',
+          badgeColor: const Color(0xFF7C3AED),
+          accentGradient: const [Color(0xFF7C3AED), Color(0xFFA78BFA)],
+          onTap: () {},
+        ),
+      ]);
+    } else if (canFieldVisits) {
       cards.add(
         _StatCardItem(
           title: 'Client Visits',
@@ -894,7 +1071,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
       );
     }
 
-    if (canCalls) {
+    if (!isTaskOnlyStaff && canCalls) {
       cards.add(
         _StatCardItem(
           title: 'Calls Today',
@@ -918,7 +1095,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
       );
     }
 
-    if (canLeads) {
+    if (!isTaskOnlyStaff && canLeads) {
       cards.add(
         _StatCardItem(
           title: 'Assigned Leads',
@@ -940,7 +1117,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
       );
     }
 
-    if (canCallbacks) {
+    if (!isTaskOnlyStaff && canCallbacks) {
       cards.add(
         _StatCardItem(
           title: 'Callbacks Due',
@@ -968,7 +1145,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
       );
     }
 
-    if (canTasks) {
+    if (!isTaskOnlyStaff && canTasks) {
       cards.add(
         _StatCardItem(
           title: 'My Tasks',
@@ -990,7 +1167,7 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
       );
     }
 
-    if (canBilling && cards.length < 5) {
+    if (!isTaskOnlyStaff && canBilling && cards.length < 5) {
       cards.add(
         _StatCardItem(
           title: 'Quotations & Bills',
@@ -1040,6 +1217,226 @@ class _TelecallerDashboardScreenState extends State<TelecallerDashboardScreen> {
       }
       return Column(children: rows);
     }
+  }
+
+  Widget _buildMyTasksWorkspaceCard(BuildContext context, bool isMobile) {
+    final tasks = context.watch<LeadProvider>().tasks;
+    final activeTasks = tasks.where((t) => t.status != 'COMPLETED' && t.status != 'CANCELLED').toList();
+    final displayTasks = activeTasks.isNotEmpty ? activeTasks.take(8).toList() : tasks.take(8).toList();
+
+    Color statusColor(String st) {
+      switch (st.toUpperCase()) {
+        case 'COMPLETED':
+          return const Color(0xFF059669);
+        case 'IN_PROGRESS':
+          return const Color(0xFF2563EB);
+        case 'CANCELLED':
+          return const Color(0xFFDC2626);
+        default:
+          return const Color(0xFFD97706);
+      }
+    }
+
+    Color priorityColor(String pr) {
+      switch (pr.toUpperCase()) {
+        case 'URGENT':
+        case 'HIGH':
+          return const Color(0xFFDC2626);
+        case 'LOW':
+          return const Color(0xFF64748B);
+        default:
+          return const Color(0xFFD97706);
+      }
+    }
+
+    return Container(
+      padding: EdgeInsets.all(isMobile ? 14 : 18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.03),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2563EB).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.assignment_turned_in_rounded, size: 18, color: Color(0xFF2563EB)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'My Assigned Tasks',
+                      style: GoogleFonts.inter(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF0F172A),
+                      ),
+                    ),
+                    Text(
+                      '${activeTasks.length} active • ${tasks.length} total assigned',
+                      style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF64748B)),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const CallingTasksScreen()),
+                  ).then((_) {
+                    if (mounted) _loadData();
+                  });
+                },
+                icon: const Icon(Icons.arrow_forward_rounded, size: 15),
+                label: Text('Open All Tasks',
+                    style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+          if (displayTasks.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 28),
+              child: Center(
+                child: Column(
+                  children: [
+                    const Icon(Icons.task_alt_rounded, size: 36, color: Color(0xFFCBD5E1)),
+                    const SizedBox(height: 8),
+                    Text(
+                      'No tasks assigned yet',
+                      style: GoogleFonts.inter(
+                          fontSize: 13.5, fontWeight: FontWeight.w700, color: const Color(0xFF475569)),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Tasks assigned to you by your manager will appear here.',
+                      style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF94A3B8)),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(top: 10),
+              itemCount: displayTasks.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemBuilder: (_, idx) {
+                final t = displayTasks[idx];
+                final stColor = statusColor(t.status);
+                final prColor = priorityColor(t.priority);
+                return InkWell(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const CallingTasksScreen()),
+                    ).then((_) {
+                      if (mounted) _loadData();
+                    });
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                t.title,
+                                style: GoogleFonts.inter(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF0F172A),
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              if (t.description.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  t.description,
+                                  style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF64748B)),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                              if (t.dueDate != null && t.dueDate!.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Row(
+                                  children: [
+                                    const Icon(Icons.event_outlined, size: 12, color: Color(0xFF64748B)),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Due: ${t.dueDate}',
+                                      style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: stColor.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                t.status.replaceAll('_', ' '),
+                                style: GoogleFonts.inter(
+                                    fontSize: 10, fontWeight: FontWeight.w800, color: stColor),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              t.priority,
+                              style: GoogleFonts.inter(
+                                  fontSize: 10, fontWeight: FontWeight.w700, color: prColor),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _buildStatCardView(_StatCardItem item, {bool isCompact = false}) {
