@@ -187,6 +187,8 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
     final amountCtrl = TextEditingController(text: maxRefundable.toStringAsFixed(2));
     final refCtrl = TextEditingController();
     final reasonCtrl = TextEditingController();
+    final hasLinkedQuote = (invoice.quotationId ?? '').isNotEmpty;
+    bool deleteLinkedQuote = false;
     String selectedMode = 'Bank Transfer';
     String? errMsg;
     bool submitting = false;
@@ -287,6 +289,34 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                   ),
+                  if (hasLinkedQuote && ((double.tryParse(amountCtrl.text.trim()) ?? 0.0) + 0.01 >= maxRefundable)) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: CheckboxListTile(
+                        value: deleteLinkedQuote,
+                        onChanged: submitting ? null : (v) => setDlgState(() => deleteLinkedQuote = v ?? false),
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: Text(
+                          'Also move linked Quotation (${invoice.quotationNumber.isNotEmpty ? invoice.quotationNumber : "Ref"}) to Deleted History',
+                          style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF0F172A)),
+                        ),
+                        subtitle: Text(
+                          deleteLinkedQuote
+                              ? 'Linked quotation will be soft-deleted into Deleted History.'
+                              : 'Leave unchecked to keep the quotation (you can delete it later).',
+                          style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+                        ),
+                      ),
+                    ),
+                  ],
                   if (errMsg != null) ...[
                     const SizedBox(height: 8),
                     Text(errMsg!, style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w600, color: const Color(0xFFDC2626))),
@@ -327,6 +357,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                         submitting = true;
                         errMsg = null;
                       });
+                      final isFullRefund = amt + 0.01 >= maxRefundable;
                       final bp = context.read<BillingProvider>();
                       final ok = await bp.refundInvoice(
                         invoiceId: invoice.id,
@@ -334,6 +365,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                         refundMode: selectedMode,
                         refundReference: refCtrl.text,
                         refundReason: reasonCtrl.text,
+                        deleteQuotation: hasLinkedQuote && isFullRefund && deleteLinkedQuote,
                       );
                       if (!ctx.mounted) return;
                       if (ok) {
@@ -357,13 +389,140 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
     reasonCtrl.dispose();
     if (okResult == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Refund recorded and deducted from total earnings.'),
-          backgroundColor: Color(0xFF059669),
+        SnackBar(
+          content: Text(
+            hasLinkedQuote && deleteLinkedQuote
+                ? 'Refund recorded and linked quotation moved to Deleted History.'
+                : 'Refund recorded and deducted from total earnings.',
+          ),
+          backgroundColor: const Color(0xFF059669),
         ),
       );
       _loadData();
     }
+  }
+
+  Future<void> _confirmDeleteInvoice(InvoiceModel invoice) async {
+    final reasonCtrl = TextEditingController();
+    final hasLinkedQuote = (invoice.quotationId ?? '').isNotEmpty;
+    bool deleteLinkedQuote = false;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          title: Row(
+            children: [
+              const Icon(Icons.delete_outline_rounded, color: Color(0xFFDC2626), size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Move Bill to Deleted History?',
+                  style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                ),
+              ),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '${invoice.invoiceNumber} (${invoice.customerName}) will be removed from active bills and safely archived in Deleted History (not permanently deleted).',
+                  style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF475569)),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: reasonCtrl,
+                  maxLines: 2,
+                  style: GoogleFonts.inter(fontSize: 12.5),
+                  decoration: InputDecoration(
+                    labelText: 'Delete Reason (Optional)',
+                    hintText: 'e.g. Refund completed, duplicate bill...',
+                    isDense: true,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+                if (hasLinkedQuote) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: CheckboxListTile(
+                      value: deleteLinkedQuote,
+                      onChanged: (v) => setDlgState(() => deleteLinkedQuote = v ?? false),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(
+                        'Also move linked Quotation (${invoice.quotationNumber.isNotEmpty ? invoice.quotationNumber : "Ref"}) to Deleted History',
+                        style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF0F172A)),
+                      ),
+                      subtitle: Text(
+                        deleteLinkedQuote
+                            ? 'Linked quotation will also be soft-deleted into Deleted History.'
+                            : 'Leave unchecked to keep the quotation.',
+                        style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              icon: const Icon(Icons.delete_outline_rounded, size: 16),
+              label: Text('Move to Deleted History', style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirmed != true || !mounted) return;
+
+    final bp = context.read<BillingProvider>();
+    final ok = await bp.deleteInvoice(
+      invoiceId: invoice.id,
+      reason: reason,
+      deleteQuotation: hasLinkedQuote && deleteLinkedQuote,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? (hasLinkedQuote && deleteLinkedQuote
+                  ? 'Bill and linked quotation moved to Deleted History.'
+                  : 'Bill moved to Deleted History.')
+              : (bp.errorMessage ?? 'Failed to delete bill.'),
+        ),
+        backgroundColor: ok ? const Color(0xFF059669) : const Color(0xFFDC2626),
+      ),
+    );
+    if (ok) _loadData();
   }
 
   Future<void> _confirmAndDeleteQuotation(QuotationModel quote) async {
@@ -1498,6 +1657,8 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
     final canRefundInvoice = authUser?.isSuperAdmin == true ||
         authUser?.isCompanyAdmin == true ||
         (authUser?.hasPermission('invoices.refund') == true);
+    final canDeleteInvoice =
+        authUser?.isSuperAdmin == true || authUser?.isCompanyAdmin == true;
 
     final isPaid = invoice.paymentStatus == 'PAID';
     final isPartial = invoice.paymentStatus == 'PARTIAL';
@@ -1507,6 +1668,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
     final canRecordPay = !isPaid && !isCancelled && !isRefunded && !isPartRefunded;
     final showCancelBtn = canCancelInvoice && !isCancelled && invoice.amountPaid <= 0;
     final showRefundBtn = canRefundInvoice && !isCancelled && (invoice.amountPaid - invoice.refundedAmount) > 0.01;
+    final showDeleteBtn = canDeleteInvoice && (isRefunded || isCancelled);
 
     Color badgeBg = isPaid
         ? const Color(0xFFD1FAE5)
@@ -1789,7 +1951,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                         ],
                       ],
                     ),
-                    if (showCancelBtn || showRefundBtn) ...[
+                    if (showCancelBtn || showRefundBtn || showDeleteBtn) ...[
                       const SizedBox(height: 8),
                       Row(
                         children: [
@@ -1819,6 +1981,20 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                                 icon: const Icon(Icons.currency_exchange_rounded, size: 14, color: Color(0xFFC2410C)),
                                 label: Text('Refund', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFFC2410C))),
                                 onPressed: () => _showRefundInvoiceDialog(invoice),
+                              ),
+                            ),
+                          if (showDeleteBtn)
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(vertical: 8),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  side: const BorderSide(color: Color(0xFFFCA5A5)),
+                                  backgroundColor: const Color(0xFFFEF2F2),
+                                ),
+                                icon: const Icon(Icons.delete_outline_rounded, size: 14, color: Color(0xFFDC2626)),
+                                label: Text('Delete Bill', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFFDC2626))),
+                                onPressed: () => _confirmDeleteInvoice(invoice),
                               ),
                             ),
                         ],
@@ -1919,6 +2095,18 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                             label: Text('Refund', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFFC2410C))),
                             onPressed: () => _showRefundInvoiceDialog(invoice),
                           ),
+                        if (showDeleteBtn)
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                              side: const BorderSide(color: Color(0xFFFCA5A5)),
+                              backgroundColor: const Color(0xFFFEF2F2),
+                            ),
+                            icon: const Icon(Icons.delete_outline_rounded, size: 15, color: Color(0xFFDC2626)),
+                            label: Text('Delete Bill', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFFDC2626))),
+                            onPressed: () => _confirmDeleteInvoice(invoice),
+                          ),
                       ],
                     ),
                   ],
@@ -1933,6 +2121,17 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
     final isReviewed = quote.status == 'REVIEWED';
     final isDraft = quote.status == 'DRAFT';
     final isAccepted = quote.status == 'ACCEPTED' || quote.status == 'APPROVED';
+    final hasActiveLinkedBill = isConverted &&
+        context.read<BillingProvider>().invoices.any(
+              (inv) =>
+                  inv.quotationId == quote.id &&
+                  inv.paymentStatus != 'REFUNDED' &&
+                  inv.paymentStatus != 'CANCELLED' &&
+                  !inv.isDeleted,
+            );
+    final canDeleteQuotation =
+        (context.watch<AuthProvider>().currentUser?.hasPermission('quotations.delete') == true) &&
+            (!isConverted || !hasActiveLinkedBill);
     final isPendingApproval = quote.status == 'PENDING_APPROVAL';
     final isRejected = quote.status == 'REJECTED';
 
@@ -2226,19 +2425,19 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                                 onPressed: () => _handleConvertQuotation(quote),
                               ),
                             ),
-                          if (context.watch<AuthProvider>().currentUser?.hasPermission('quotations.delete') == true) ...[
-                            const SizedBox(width: 6),
-                            IconButton(
-                              tooltip: 'Delete Quotation',
-                              style: IconButton.styleFrom(
-                                backgroundColor: const Color(0xFFFEF2F2),
-                                side: const BorderSide(color: Color(0xFFFCA5A5)),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                              ),
-                              icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Color(0xFFDC2626)),
-                              onPressed: () => _confirmAndDeleteQuotation(quote),
+                        ],
+                        if (canDeleteQuotation) ...[
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'Delete Quotation',
+                            style: IconButton.styleFrom(
+                              backgroundColor: const Color(0xFFFEF2F2),
+                              side: const BorderSide(color: Color(0xFFFCA5A5)),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                             ),
-                          ],
+                            icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Color(0xFFDC2626)),
+                            onPressed: () => _confirmAndDeleteQuotation(quote),
+                          ),
                         ],
                       ],
                     ),
@@ -2329,19 +2528,19 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                               label: Text('Convert to Fixed Bill', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
                               onPressed: () => _handleConvertQuotation(quote),
                             ),
-                          if (context.watch<AuthProvider>().currentUser?.hasPermission('quotations.delete') == true)
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                side: const BorderSide(color: Color(0xFFFCA5A5)),
-                                backgroundColor: const Color(0xFFFEF2F2),
-                              ),
-                              icon: const Icon(Icons.delete_outline_rounded, size: 15, color: Color(0xFFDC2626)),
-                              label: Text('Delete', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFFDC2626))),
-                              onPressed: () => _confirmAndDeleteQuotation(quote),
-                            ),
                         ],
+                        if (canDeleteQuotation)
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                              side: const BorderSide(color: Color(0xFFFCA5A5)),
+                              backgroundColor: const Color(0xFFFEF2F2),
+                            ),
+                            icon: const Icon(Icons.delete_outline_rounded, size: 15, color: Color(0xFFDC2626)),
+                            label: Text('Delete', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFFDC2626))),
+                            onPressed: () => _confirmAndDeleteQuotation(quote),
+                          ),
                       ],
                     ),
                   ],

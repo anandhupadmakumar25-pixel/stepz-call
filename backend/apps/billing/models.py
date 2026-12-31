@@ -276,6 +276,18 @@ class Invoice(TenantModel):
         related_name='refunded_invoices',
     )
 
+    # Soft-delete audit trail (never permanently deleted from active UI)
+    is_deleted = models.BooleanField(default=False, db_index=True)
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='deleted_invoices',
+    )
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    delete_reason = models.TextField(blank=True, default='')
+
     class Meta:
         ordering = ['-created_at']
 

@@ -498,6 +498,7 @@ class BillingProvider extends ChangeNotifier {
     required String refundMode,
     required String refundReason,
     String refundReference = '',
+    bool deleteQuotation = false,
   }) async {
     _isLoading = true;
     _errorMessage = null;
@@ -509,6 +510,7 @@ class BillingProvider extends ChangeNotifier {
         'refund_mode': refundMode,
         'refund_reference': refundReference.trim(),
         'refund_reason': refundReason.trim(),
+        'delete_quotation': deleteQuotation,
       });
       if (res is Map<String, dynamic> && res['invoice'] is Map<String, dynamic>) {
         final updatedInv = InvoiceModel.fromJson(res['invoice']);
@@ -523,6 +525,53 @@ class BillingProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
       fetchBillingOverview(useLastDateRange: true);
+      if (deleteQuotation) {
+        fetchQuotations();
+      }
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString();
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> deleteInvoice({
+    required String invoiceId,
+    String reason = '',
+    bool deleteQuotation = false,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final params = <String>[];
+      final trimmed = reason.trim();
+      if (trimmed.isNotEmpty) {
+        params.add('reason=${Uri.encodeQueryComponent(trimmed)}');
+      }
+      if (deleteQuotation) {
+        params.add('delete_quotation=true');
+      }
+      final query = params.isNotEmpty ? '?${params.join('&')}' : '';
+      await ApiClient.delete('/billing/invoices/$invoiceId/$query');
+      _invoices.removeWhere((inv) => inv.id == invoiceId);
+      if (_selectedInvoice?.id == invoiceId) {
+        _selectedInvoice = null;
+      }
+      _isLoading = false;
+      notifyListeners();
+      fetchBillingOverview(useLastDateRange: true);
+      if (deleteQuotation) {
+        fetchQuotations();
+      }
       return true;
     } on ApiException catch (e) {
       _errorMessage = e.message;

@@ -122,10 +122,10 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
         return f"{module}.*" in granted_list
 
     def get_active_delegations(self):
-        from django.utils import timezone
         if not self.company_id or not self.is_active:
             return SectionDelegation.objects.none()
-        today = timezone.localdate()
+        from apps.accounts.region_utils import get_company_local_date
+        today = get_company_local_date(self.company)
         return self.received_delegations.filter(
             company_id=self.company_id,
             is_active=True,
@@ -240,8 +240,8 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
         return sorted(perms)
 
     def get_active_duty_schedules(self):
-        from django.utils import timezone
-        today = timezone.localdate()
+        from apps.accounts.region_utils import get_company_local_date
+        today = get_company_local_date(self.company)
         return list(
             self.duty_schedules.filter(
                 status='SCHEDULED',
@@ -263,8 +263,8 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
         return bool(policy and getattr(policy, 'require_checkin_for_menu_access', False))
 
     def has_active_checkin_today(self):
-        from django.utils import timezone
-        today = timezone.localdate()
+        from apps.accounts.region_utils import get_company_local_date
+        today = get_company_local_date(self.company)
         return self.attendance_records.filter(
             date=today,
             check_in_time__isnull=False,
@@ -698,10 +698,10 @@ class SectionDelegation(TenantModel):
 
     @property
     def is_currently_effective(self):
-        from django.utils import timezone
         if not self.is_active:
             return False
-        today = timezone.localdate()
+        from apps.accounts.region_utils import get_company_local_date
+        today = get_company_local_date(self.company)
         return self.start_date <= today <= self.end_date
 
     def __str__(self):
@@ -1026,8 +1026,8 @@ class DutySchedule(TenantModel):
     def live_state(self):
         if self.status == 'CANCELLED':
             return 'CANCELLED'
-        from django.utils import timezone
-        today = timezone.localdate()
+        from apps.accounts.region_utils import get_company_local_date
+        today = get_company_local_date(self.company)
         if self.start_date <= today <= self.end_date:
             return 'ACTIVE'
         if today < self.start_date:

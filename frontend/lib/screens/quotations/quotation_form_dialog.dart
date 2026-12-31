@@ -16,9 +16,11 @@ import '../../models/lead_model.dart';
 import '../../models/quotation_model.dart';
 import '../../models/invoice_model.dart';
 import '../../models/customer_model.dart';
+import '../../models/attendance_model.dart';
 import '../../models/product_model.dart';
 import '../../models/plan_model.dart';
 import '../../models/document_template_model.dart';
+import '../../providers/attendance_provider.dart';
 import '../../providers/billing_provider.dart';
 import '../../providers/employee_provider.dart';
 import '../../providers/lead_provider.dart';
@@ -28,6 +30,7 @@ import '../../providers/company_provider.dart';
 class QuotationFormDialog extends StatefulWidget {
   final LeadModel? lead;
   final CustomerModel? customer;
+  final FieldShopModel? fieldShop;
   final bool isBill;
   final QuotationModel? quotationToEdit;
   final InvoiceModel? invoiceToEdit;
@@ -37,6 +40,7 @@ class QuotationFormDialog extends StatefulWidget {
     super.key,
     this.lead,
     this.customer,
+    this.fieldShop,
     this.isBill = false,
     this.quotationToEdit,
     this.invoiceToEdit,
@@ -156,6 +160,8 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
   late bool _createAsInvoice;
   LeadModel? _selectedLead;
   String? _selectedCustomerId;
+  String? _selectedFieldShopId;
+  List<FieldShopModel> _fieldShops = [];
   late TextEditingController _nameController;
   late TextEditingController _phoneController;
   late TextEditingController _emailController;
@@ -207,8 +213,10 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     final editI = widget.invoiceToEdit;
     final lead = widget.lead;
     final cust = widget.customer;
+    final shop = widget.fieldShop;
     _selectedLead = lead;
     _selectedCustomerId = cust?.id;
+    _selectedFieldShopId = shop?.id;
 
     final user = context.read<AuthProvider>().currentUser;
     final comp = context.read<CompanyProvider>().activeCompanyDetail;
@@ -245,13 +253,21 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
         ? editQ!.location
         : (editI?.location.isNotEmpty == true ? editI!.location : '');
     _locationController = TextEditingController(
-      text: existingLoc.isNotEmpty ? existingLoc : (cust?.city.isNotEmpty == true ? cust!.city : (lead?.city ?? '')),
+      text: existingLoc.isNotEmpty
+          ? existingLoc
+          : (cust?.city.isNotEmpty == true
+              ? cust!.city
+              : (lead?.city.isNotEmpty == true ? lead!.city : (shop?.address ?? ''))),
     );
     final existingContact = editQ?.contactPerson.isNotEmpty == true
         ? editQ!.contactPerson
         : (editI?.contactPerson.isNotEmpty == true ? editI!.contactPerson : '');
     _contactPersonController = TextEditingController(
-      text: existingContact.isNotEmpty ? existingContact : (cust?.name.isNotEmpty == true ? cust!.name : (lead?.fullName ?? '')),
+      text: existingContact.isNotEmpty
+          ? existingContact
+          : (cust?.name.isNotEmpty == true
+              ? cust!.name
+              : (lead?.fullName.isNotEmpty == true ? lead!.fullName : (shop?.contactPerson ?? ''))),
     );
     _crNumberController = TextEditingController(text: editQ?.crNumber ?? editI?.crNumber ?? cust?.gstinTrn ?? '');
     _hideCostInPdf = editQ?.hideCostInPdf ?? editI?.hideCostInPdf ?? true;
@@ -260,10 +276,19 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
         ? (cust.businessName.isNotEmpty ? cust.businessName : cust.name)
         : '';
     _nameController = TextEditingController(
-      text: editQ?.customerName ?? editI?.customerName ?? (custDisplay.isNotEmpty ? custDisplay : (lead?.fullName ?? '')),
+      text: editQ?.customerName ??
+          editI?.customerName ??
+          (custDisplay.isNotEmpty
+              ? custDisplay
+              : (lead?.fullName.isNotEmpty == true ? lead!.fullName : (shop?.shopName ?? ''))),
     );
     _phoneController = TextEditingController(
-      text: editQ?.customerPhone ?? editI?.customerPhone ?? cust?.phone ?? lead?.phoneNumber ?? '',
+      text: editQ?.customerPhone ??
+          editI?.customerPhone ??
+          cust?.phone ??
+          lead?.phoneNumber ??
+          shop?.clientPhone ??
+          '',
     );
     _emailController = TextEditingController(
       text: editQ?.customerEmail ?? editI?.customerEmail ?? cust?.email ?? lead?.email ?? '',
@@ -276,7 +301,9 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
           ? existingAddr
           : (cust?.address.isNotEmpty == true
               ? cust!.address
-              : [lead?.city, lead?.state].where((s) => s != null && s.isNotEmpty).join(', ')),
+              : (shop?.address.isNotEmpty == true
+                  ? shop!.address
+                  : [lead?.city, lead?.state].where((s) => s != null && s.isNotEmpty).join(', '))),
     );
     final existingNotes = editQ?.notes.isNotEmpty == true
         ? editQ!.notes
@@ -284,7 +311,9 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     _notesController = TextEditingController(
       text: existingNotes.isNotEmpty
           ? existingNotes
-          : (lead?.notes.isNotEmpty == true ? 'Regarding: ${lead!.notes}' : ''),
+          : (lead?.notes.isNotEmpty == true
+              ? 'Regarding: ${lead!.notes}'
+              : (shop?.notes.isNotEmpty == true ? 'Regarding: ${shop!.notes}' : '')),
     );
     final snapTerms = editQ?.templateSnapshot['defaults'] is Map
         ? (editQ!.templateSnapshot['defaults']['terms_and_conditions']?.toString() ?? '')
@@ -391,6 +420,11 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
         await leadP.fetchBranches();
       }
       if (!mounted) return;
+      context.read<AttendanceProvider>().fetchFieldShops(forAutocomplete: true).then((shops) {
+        if (mounted) {
+          setState(() => _fieldShops = shops);
+        }
+      });
       final empP = context.read<EmployeeProvider>();
       if (empP.employees.isEmpty) {
         await empP.fetchEmployees();
@@ -631,6 +665,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     setState(() {
       _selectedCustomerId = picked.id;
       _selectedLead = null;
+      _selectedFieldShopId = null;
       _nameController.text = picked.businessName.isNotEmpty ? picked.businessName : picked.name;
       _contactPersonController.text = picked.name;
       _phoneController.text = picked.phone;
@@ -652,6 +687,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     setState(() {
       _selectedCustomerId = null;
       _selectedLead = lead;
+      _selectedFieldShopId = null;
       _nameController.text = lead.fullName;
       _phoneController.text = lead.phoneNumber;
       if (lead.email.isNotEmpty) _emailController.text = lead.email;
@@ -672,6 +708,30 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
 
       if (lead.notes.isNotEmpty && (_notesController.text.isEmpty || _notesController.text.startsWith('Regarding:'))) {
         _notesController.text = 'Regarding: ${lead.notes}';
+      }
+    });
+  }
+
+  void _selectFieldShop(FieldShopModel shop) {
+    setState(() {
+      _selectedCustomerId = null;
+      _selectedLead = null;
+      _selectedFieldShopId = shop.id;
+      _nameController.text = shop.shopName;
+      if (shop.contactPerson.isNotEmpty) {
+        _contactPersonController.text = shop.contactPerson;
+      }
+      if (shop.clientPhone.isNotEmpty) {
+        _phoneController.text = shop.clientPhone;
+      }
+      if (shop.address.isNotEmpty) {
+        _addressController.text = shop.address;
+        if (_locationController.text.isEmpty) {
+          _locationController.text = shop.address;
+        }
+      }
+      if (shop.notes.isNotEmpty && (_notesController.text.isEmpty || _notesController.text.startsWith('Regarding:'))) {
+        _notesController.text = 'Regarding: ${shop.notes}';
       }
     });
   }
@@ -1435,6 +1495,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     final payload = <String, dynamic>{
       if (_selectedLead != null) 'lead': _selectedLead!.id,
       if (_selectedCustomerId != null) 'customer': _selectedCustomerId,
+      if (_selectedFieldShopId != null) 'field_shop_id': _selectedFieldShopId,
       'customer_name': _nameController.text.trim(),
       'customer_phone': _phoneController.text.trim(),
       'customer_email': _emailController.text.trim(),
@@ -1505,6 +1566,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
     final payload = <String, dynamic>{
       if (_selectedLead != null) 'lead': _selectedLead!.id,
       if (_selectedCustomerId != null) 'customer': _selectedCustomerId,
+      if (_selectedFieldShopId != null) 'field_shop_id': _selectedFieldShopId,
       'customer_name': _nameController.text.trim(),
       'customer_phone': _phoneController.text.trim(),
       'customer_email': _emailController.text.trim(),
@@ -3931,9 +3993,13 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
 
   Widget _buildLeadSearchAutocomplete(List<LeadModel> leads) {
     final customers = context.watch<LeadProvider>().customers;
+    final visitedShops = _fieldShops
+        .where((s) => !s.isConvertedToLead && !s.isConvertedToCustomer)
+        .toList();
     final allOptions = <_CustomerOrLeadOption>[
       ...customers.map((c) => _CustomerOrLeadOption.customer(c)),
       ...leads.map((l) => _CustomerOrLeadOption.lead(l)),
+      ...visitedShops.map((s) => _CustomerOrLeadOption.fieldShop(s)),
     ];
 
     return Column(
@@ -3943,9 +4009,11 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
           children: [
             const Icon(Icons.person_search_rounded, size: 16, color: Color(0xFF2563EB)),
             const SizedBox(width: 6),
-            Text(
-              'Search Customer or Lead by Name, Business, or Phone (Tap to auto-fill):',
-              style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
+            Flexible(
+              child: Text(
+                'Search Customer, Lead, or Visited Client by Name, Business, or Phone (Tap to auto-fill):',
+                style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB)),
+              ),
             ),
           ],
         ),
@@ -3955,8 +4023,9 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
             final query = textVal.text.trim().toLowerCase();
             if (query.isEmpty) {
               return [
-                ...customers.take(5).map((c) => _CustomerOrLeadOption.customer(c)),
-                ...leads.take(5).map((l) => _CustomerOrLeadOption.lead(l)),
+                ...customers.take(4).map((c) => _CustomerOrLeadOption.customer(c)),
+                ...leads.take(4).map((l) => _CustomerOrLeadOption.lead(l)),
+                ...visitedShops.take(4).map((s) => _CustomerOrLeadOption.fieldShop(s)),
               ];
             }
             return allOptions.where((opt) {
@@ -3968,6 +4037,13 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                     c.secondaryPhone.toLowerCase().contains(query) ||
                     c.city.toLowerCase().contains(query) ||
                     c.gstinTrn.toLowerCase().contains(query);
+              }
+              if (opt.fieldShop != null) {
+                final s = opt.fieldShop!;
+                return s.shopName.toLowerCase().contains(query) ||
+                    s.contactPerson.toLowerCase().contains(query) ||
+                    s.clientPhone.toLowerCase().contains(query) ||
+                    s.address.toLowerCase().contains(query);
               }
               final lead = opt.lead!;
               final nameMatch = lead.fullName.toLowerCase().contains(query) ||
@@ -3987,6 +4063,8 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
               _selectCustomer(selection.customer!);
             } else if (selection.lead != null) {
               _selectLead(selection.lead!);
+            } else if (selection.fieldShop != null) {
+              _selectFieldShop(selection.fieldShop!);
             }
           },
           fieldViewBuilder: (context, searchController, focusNode, onFieldSubmitted) {
@@ -3995,7 +4073,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
               focusNode: focusNode,
               style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF0F172A), fontWeight: FontWeight.w500),
               decoration: InputDecoration(
-                hintText: 'Search customer or lead by name, business, phone, or city...',
+                hintText: 'Search customer, lead, or visited client by name, business, phone, or address...',
                 hintStyle: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF94A3B8)),
                 prefixIcon: const Icon(Icons.search_rounded, size: 18, color: Color(0xFF2563EB)),
                 suffixIcon: searchController.text.isNotEmpty
@@ -4044,7 +4122,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                       ? Padding(
                           padding: const EdgeInsets.all(14),
                           child: Text(
-                            'No customers or leads found matching query',
+                            'No customers, leads, or visited clients found matching query',
                             style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF94A3B8)),
                           ),
                         )
@@ -4056,19 +4134,32 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                           itemBuilder: (context, i) {
                             final opt = options.elementAt(i);
                             final isCust = opt.customer != null;
+                            final isVisited = opt.fieldShop != null;
                             final titleText = isCust
                                 ? (opt.customer!.businessName.isNotEmpty ? opt.customer!.businessName : opt.customer!.name)
-                                : opt.lead!.fullName;
+                                : (isVisited ? opt.fieldShop!.shopName : opt.lead!.fullName);
                             final subtitleText = isCust
                                 ? [
                                     if (opt.customer!.businessName.isNotEmpty) opt.customer!.name,
                                     opt.customer!.phone,
                                     if (opt.customer!.city.isNotEmpty) opt.customer!.city,
                                   ].join(' • ')
-                                : '${opt.lead!.phoneNumber}${opt.lead!.city.isNotEmpty ? ' • ${opt.lead!.city}' : ''}';
-                            final badgeText = isCust ? 'CUSTOMER' : 'LEAD · ${opt.lead!.status}';
-                            final badgeColor = isCust ? const Color(0xFF059669) : const Color(0xFF1D4ED8);
-                            final badgeBg = isCust ? const Color(0xFFD1FAE5) : const Color(0xFFEFF6FF);
+                                : (isVisited
+                                    ? [
+                                        if (opt.fieldShop!.contactPerson.isNotEmpty) opt.fieldShop!.contactPerson,
+                                        if (opt.fieldShop!.clientPhone.isNotEmpty) opt.fieldShop!.clientPhone,
+                                        if (opt.fieldShop!.address.isNotEmpty) opt.fieldShop!.address,
+                                      ].join(' • ')
+                                    : '${opt.lead!.phoneNumber}${opt.lead!.city.isNotEmpty ? ' • ${opt.lead!.city}' : ''}');
+                            final badgeText = isCust
+                                ? 'CUSTOMER'
+                                : (isVisited ? 'VISITED' : 'LEAD · ${opt.lead!.status}');
+                            final badgeColor = isCust
+                                ? const Color(0xFF059669)
+                                : (isVisited ? const Color(0xFFD97706) : const Color(0xFF1D4ED8));
+                            final badgeBg = isCust
+                                ? const Color(0xFFD1FAE5)
+                                : (isVisited ? const Color(0xFFFEF3C7) : const Color(0xFFEFF6FF));
 
                             return ListTile(
                               dense: true,
@@ -4077,7 +4168,7 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
                                 radius: 16,
                                 backgroundColor: badgeColor.withValues(alpha: 0.12),
                                 child: Text(
-                                  titleText.isNotEmpty ? titleText[0].toUpperCase() : (isCust ? 'C' : 'L'),
+                                  titleText.isNotEmpty ? titleText[0].toUpperCase() : (isCust ? 'C' : (isVisited ? 'V' : 'L')),
                                   style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: badgeColor),
                                 ),
                               ),
@@ -5170,8 +5261,9 @@ class _QuotationFormDialogState extends State<QuotationFormDialog> {
 class _CustomerOrLeadOption {
   final CustomerModel? customer;
   final LeadModel? lead;
+  final FieldShopModel? fieldShop;
 
-  const _CustomerOrLeadOption._({this.customer, this.lead});
+  const _CustomerOrLeadOption._({this.customer, this.lead, this.fieldShop});
 
   factory _CustomerOrLeadOption.customer(CustomerModel c) =>
       _CustomerOrLeadOption._(customer: c);
@@ -5179,12 +5271,20 @@ class _CustomerOrLeadOption {
   factory _CustomerOrLeadOption.lead(LeadModel l) =>
       _CustomerOrLeadOption._(lead: l);
 
+  factory _CustomerOrLeadOption.fieldShop(FieldShopModel s) =>
+      _CustomerOrLeadOption._(fieldShop: s);
+
   String get displayLabel {
     if (customer != null) {
       final title = customer!.businessName.isNotEmpty
           ? customer!.businessName
           : customer!.name;
       return '$title (${customer!.phone})';
+    }
+    if (fieldShop != null) {
+      return fieldShop!.clientPhone.isNotEmpty
+          ? '${fieldShop!.shopName} (${fieldShop!.clientPhone})'
+          : fieldShop!.shopName;
     }
     return '${lead!.fullName} (${lead!.phoneNumber})';
   }

@@ -5,7 +5,7 @@ from rest_framework import status, views
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from apps.billing.models import Quotation
+from apps.billing.models import Quotation, Invoice
 from apps.callbacks.models import Callback
 from apps.calls.models import CallAttempt, CallRecording
 from apps.notifications.models import Notification
@@ -38,6 +38,10 @@ def _eligible_querysets(user, days):
     if cutoff:
         q_qs = q_qs.filter(Q(deleted_at__lte=cutoff) | Q(deleted_at__isnull=True, updated_at__lte=cutoff))
 
+    inv_qs = _scope_qs(Invoice.objects.filter(is_deleted=True), user).select_related('deleted_by')
+    if cutoff:
+        inv_qs = inv_qs.filter(Q(deleted_at__lte=cutoff) | Q(deleted_at__isnull=True, updated_at__lte=cutoff))
+
     cb_qs = _scope_qs(
         Callback.objects.filter(status__in=['COMPLETED', 'CANCELLED']),
         user,
@@ -59,6 +63,7 @@ def _eligible_querysets(user, days):
 
     return {
         'deleted_quotations': q_qs.order_by('-deleted_at', '-updated_at'),
+        'deleted_invoices': inv_qs.order_by('-deleted_at', '-updated_at'),
         'completed_callbacks': cb_qs.order_by('-completed_at', '-updated_at'),
         'call_history': call_qs.order_by('-created_at'),
         'call_recordings': rec_qs.order_by('-created_at'),
@@ -149,8 +154,21 @@ class DataCleanupPreviewView(views.APIView):
             for n in qsets['read_notifications'][:200]
         ]
 
+        inv_items = [
+            {
+                'id': str(inv.id),
+                'title': f"{inv.invoice_number} • {inv.customer_name}",
+                'subtitle': f"{inv.currency} {float(inv.grand_total or 0):.2f} • {inv.payment_status} • Deleted by {inv.deleted_by.full_name if inv.deleted_by else 'Admin'}",
+                'detail': inv.delete_reason or '',
+                'date': (inv.deleted_at or inv.updated_at).isoformat() if (inv.deleted_at or inv.updated_at) else '',
+                'status': 'DELETED',
+            }
+            for inv in qsets['deleted_invoices'][:200]
+        ]
+
         counts = {
             'deleted_quotations': qsets['deleted_quotations'].count(),
+            'deleted_invoices': qsets['deleted_invoices'].count(),
             'completed_callbacks': qsets['completed_callbacks'].count(),
             'call_history': qsets['call_history'].count(),
             'call_recordings': qsets['call_recordings'].count(),
@@ -164,6 +182,7 @@ class DataCleanupPreviewView(views.APIView):
             'total_recording_bytes': total_rec_bytes,
             'items': {
                 'deleted_quotations': q_items,
+                'deleted_invoices': inv_items,
                 'completed_callbacks': cb_items,
                 'call_history': call_items,
                 'call_recordings': rec_items,

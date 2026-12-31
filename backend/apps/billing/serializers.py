@@ -65,6 +65,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
     created_by_phone = serializers.CharField(source='created_by.phone', read_only=True, default='')
     cancelled_by_name = serializers.CharField(source='cancelled_by.full_name', read_only=True, default='')
     refunded_by_name = serializers.CharField(source='refunded_by.full_name', read_only=True, default='')
+    deleted_by_name = serializers.CharField(source='deleted_by.full_name', read_only=True, default='')
     quotation_number = serializers.CharField(source='quotation.quotation_number', read_only=True, default='')
     branch_name = serializers.CharField(source='branch.name', read_only=True, default='')
     balance_due = serializers.FloatField(read_only=True)
@@ -88,6 +89,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
             'cancelled_by', 'cancelled_by_name', 'cancelled_at', 'cancel_reason',
             'refunded_amount', 'refund_mode', 'refund_reference', 'refund_reason',
             'refunded_at', 'refunded_by', 'refunded_by_name',
+            'is_deleted', 'deleted_by', 'deleted_by_name', 'deleted_at', 'delete_reason',
             'created_at', 'updated_at'
         ]
         read_only_fields = [
@@ -96,6 +98,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
             'cancelled_by', 'cancelled_by_name', 'cancelled_at', 'cancel_reason',
             'refunded_amount', 'refund_mode', 'refund_reference', 'refund_reason',
             'refunded_at', 'refunded_by', 'refunded_by_name',
+            'is_deleted', 'deleted_by', 'deleted_by_name', 'deleted_at', 'delete_reason',
             'created_at', 'updated_at'
         ]
 

@@ -953,7 +953,7 @@ class CustomerDetailView(views.APIView):
             inv_filter |= Q(lead_id=customer.source_lead_id)
 
         quotations = Quotation.objects.filter(company=customer.company, is_deleted=False).filter(q_filter).order_by('-created_at')
-        invoices = Invoice.objects.filter(company=customer.company).filter(inv_filter).order_by('-created_at')
+        invoices = Invoice.objects.filter(company=customer.company, is_deleted=False).filter(inv_filter).order_by('-created_at')
         receipts = ReceiptVoucher.objects.filter(
             company=customer.company,
             invoice__in=invoices,

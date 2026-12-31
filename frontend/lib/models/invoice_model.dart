@@ -65,6 +65,10 @@ class InvoiceModel {
   final String refundReason;
   final String? refundedAt;
   final String refundedByName;
+  final bool isDeleted;
+  final String deletedByName;
+  final String? deletedAt;
+  final String deleteReason;
   final String createdAt;
   final String updatedAt;
 
@@ -125,6 +129,10 @@ class InvoiceModel {
     this.refundReason = '',
     this.refundedAt,
     this.refundedByName = '',
+    this.isDeleted = false,
+    this.deletedByName = '',
+    this.deletedAt,
+    this.deleteReason = '',
     required this.createdAt,
     this.updatedAt = '',
   });
@@ -224,6 +232,10 @@ class InvoiceModel {
       refundReason: json['refund_reason']?.toString() ?? '',
       refundedAt: json['refunded_at']?.toString(),
       refundedByName: json['refunded_by_name']?.toString() ?? '',
+      isDeleted: json['is_deleted'] == true,
+      deletedByName: json['deleted_by_name']?.toString() ?? '',
+      deletedAt: json['deleted_at']?.toString(),
+      deleteReason: json['delete_reason']?.toString() ?? '',
       createdAt: json['created_at']?.toString() ?? json['createdAt']?.toString() ?? '',
       updatedAt: json['updated_at']?.toString() ?? json['updatedAt']?.toString() ?? '',
     );

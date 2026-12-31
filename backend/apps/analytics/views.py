@@ -175,7 +175,7 @@ class AdminDashboardMetricsView(views.APIView):
             branches_qs = Branch.objects.filter(company=company, is_active=True).order_by('name')
             for br in branches_qs:
                 br_quotes = Quotation.objects.filter(company=company, branch=br, is_deleted=False)
-                br_invs = Invoice.objects.filter(company=company, branch=br).exclude(payment_status='CANCELLED')
+                br_invs = Invoice.objects.filter(company=company, branch=br, is_deleted=False).exclude(payment_status='CANCELLED')
 
                 q_by_curr = _group_sum_by_currency(br_quotes, 'grand_total', target_currency)
                 sales_by_curr = {}
@@ -338,7 +338,7 @@ class TelecallerDashboardMetricsView(views.APIView):
             company=company, created_by=user, is_deleted=False
         ).count()
         my_invoices_count = Invoice.objects.filter(
-            company=company, created_by=user
+            company=company, created_by=user, is_deleted=False
         ).exclude(payment_status='CANCELLED').count()
 
         callbacks_due_today = Callback.objects.filter(
@@ -438,7 +438,7 @@ class SalesBillingReportView(views.APIView):
         emp_id = request.query_params.get('employee_id')
 
         q_qs = Quotation.objects.filter(company=company, is_deleted=False)
-        inv_qs = Invoice.objects.filter(company=company)
+        inv_qs = Invoice.objects.filter(company=company, is_deleted=False)
         rv_qs = ReceiptVoucher.objects.filter(company=company)
 
         if date_from:

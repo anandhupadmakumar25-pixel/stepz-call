@@ -99,7 +99,8 @@ class DutyScheduleListCreateView(views.APIView):
             qs = qs.filter(duty_mode=duty_mode)
 
         state = (request.query_params.get('state') or '').strip().upper()
-        today = timezone.localdate()
+        from apps.accounts.region_utils import get_company_local_date
+        today = get_company_local_date(company)
         if state == 'ACTIVE':
             qs = qs.filter(status='SCHEDULED', start_date__lte=today, end_date__gte=today)
         elif state == 'UPCOMING':
@@ -299,7 +300,8 @@ class MyDutySchedulesView(views.APIView):
         company = user.company
         if not company:
             return Response({"active": None, "upcoming": []})
-        today = timezone.localdate()
+        from apps.accounts.region_utils import get_company_local_date
+        today = get_company_local_date(company)
         active = (
             DutySchedule.objects.filter(
                 company=company,

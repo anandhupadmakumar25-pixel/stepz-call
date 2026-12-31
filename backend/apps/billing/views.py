@@ -195,6 +195,115 @@ class ProductDetailView(views.APIView):
         return Response({"message": "Product removed from catalog."})
 
 
+def _sync_field_shop_crm_status(
+    company,
+    user,
+    *,
+    field_shop_id='',
+    phone='',
+    shop_name='',
+    contact_person='',
+    address='',
+    email='',
+    branch=None,
+    target='lead',
+    doc_obj=None,
+):
+    """
+    Standard CRM auto-sync for Visited Clients (FieldShop):
+      - Quotation created (target='lead'): promotes VISITED -> LEAD (keeps CUSTOMER if already a Customer).
+      - Bill created / Quotation converted to Bill (target='customer'): promotes VISITED/LEAD -> CUSTOMER.
+    """
+    import re
+    from apps.accounts.models import FieldShop
+    from apps.leads.models import Lead, Customer
+
+    if not company:
+        return
+
+    clean_phone = (phone or '').strip()
+    clean_name = (shop_name or '').strip()
+    digits = re.sub(r'\D+', '', clean_phone)
+    phone_tail = digits[-10:] if len(digits) >= 10 else (digits if len(digits) >= 7 else '')
+    norm_phone = f"+{digits}" if digits else clean_phone
+
+    shop = None
+    if field_shop_id:
+        shop = FieldShop.objects.filter(company=company, id=field_shop_id).first()
+    if not shop and phone_tail:
+        for cand in FieldShop.objects.filter(company=company).exclude(client_phone=''):
+            c_digits = re.sub(r'\D+', '', cand.client_phone or '')
+            c_tail = c_digits[-10:] if len(c_digits) >= 10 else c_digits
+            if c_tail and c_tail == phone_tail:
+                shop = cand
+                break
+    if not shop and clean_name:
+        shop = FieldShop.objects.filter(company=company, shop_name__iexact=clean_name).first()
+
+    if not shop:
+        return
+
+    effective_name = (clean_name or shop.shop_name or '').strip()[:255]
+    effective_contact = (contact_person or shop.contact_person or effective_name).strip()[:128]
+    effective_phone = (clean_phone or shop.client_phone or '').strip()[:32]
+    effective_address = (address or shop.address or '').strip()
+    eff_digits = re.sub(r'\D+', '', effective_phone)
+    eff_norm = f"+{eff_digits}" if eff_digits else effective_phone
+
+    if target == 'lead':
+        if not shop.converted_lead_id and not shop.converted_customer_id and effective_phone:
+            lead = Lead.objects.filter(company=company, normalized_phone=eff_norm).first()
+            if not lead:
+                lead = Lead.objects.create(
+                    company=company,
+                    branch=branch or getattr(user, 'branch', None),
+                    first_name=effective_contact or effective_name[:128],
+                    business_name=effective_name,
+                    raw_phone=effective_phone,
+                    normalized_phone=eff_norm,
+                    email=(email or '').strip(),
+                    source='FIELD_VISIT',
+                    status='UNASSIGNED',
+                    assigned_to=None,
+                    custom_fields={'address': effective_address} if effective_address else {},
+                )
+            shop.converted_lead = lead
+            shop.save(update_fields=['converted_lead'])
+            if doc_obj is not None and getattr(doc_obj, 'lead_id', None) is None:
+                doc_obj.lead = lead
+                doc_obj.save(update_fields=['lead'])
+        return
+
+    # target == 'customer'
+    if not shop.converted_customer_id:
+        cust = getattr(doc_obj, 'customer', None) if doc_obj is not None else None
+        if not cust and eff_norm:
+            cust = Customer.objects.filter(company=company, normalized_phone=eff_norm).first()
+        if not cust and effective_phone:
+            cust = Customer.objects.create(
+                company=company,
+                source_lead=shop.converted_lead if (shop.converted_lead_id and not hasattr(shop.converted_lead, 'customer_profile')) else None,
+                branch=branch or getattr(user, 'branch', None),
+                account_manager=user,
+                name=effective_name or effective_contact,
+                business_name=effective_name,
+                phone=effective_phone,
+                normalized_phone=eff_norm,
+                email=(email or '').strip(),
+                address=effective_address,
+                notes='Auto-converted from Field Visit Bill',
+            )
+        if cust:
+            shop.converted_customer = cust
+            shop.save(update_fields=['converted_customer'])
+            if shop.converted_lead_id and shop.converted_lead.status != 'COMPLETED':
+                shop.converted_lead.status = 'COMPLETED'
+                shop.converted_lead.save(update_fields=['status'])
+            if doc_obj is not None and getattr(doc_obj, 'customer_id', None) is None:
+                doc_obj.customer = cust
+                doc_obj.save(update_fields=['customer'])
+
+
 class QuotationListCreateView(views.APIView):
     def get_permissions(self):
         if self.request.method == 'GET':
@@ -269,6 +378,23 @@ class QuotationListCreateView(views.APIView):
                 if cust:
                     quotation.customer = cust
                     quotation.save(update_fields=['customer'])
+
+            try:
+                _sync_field_shop_crm_status(
+                    company,
+                    request.user,
+                    field_shop_id=str(request.data.get('field_shop_id') or '').strip(),
+                    phone=quotation.customer_phone,
+                    shop_name=quotation.customer_name,
+                    contact_person=quotation.contact_person,
+                    address=quotation.customer_address,
+                    email=quotation.customer_email,
+                    branch=quotation.branch,
+                    target='lead',
+                    doc_obj=quotation,
+                )
+            except Exception:
+                pass
 
             prof = getattr(request.user, 'employee_profile', None)
             if request.user.role != 'COMPANY_ADMIN' and prof and getattr(prof, 'require_quotation_approval', False):
@@ -412,10 +538,14 @@ class QuotationDetailView(views.APIView):
             return Response({"error": "Quotation is already deleted."}, status=status.HTTP_400_BAD_REQUEST)
 
         if quote.status == 'CONVERTED':
-            return Response(
-                {"error": "Converted quotations cannot be deleted because they are linked to an invoice."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            has_active_invoice = quote.invoices.filter(is_deleted=False).exclude(
+                payment_status__in=['CANCELLED', 'REFUNDED']
+            ).exists()
+            if has_active_invoice:
+                return Response(
+                    {"error": "Converted quotations cannot be deleted while linked to an active bill. Cancel or refund the bill first."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         reason = ''
         if isinstance(request.data, dict):
@@ -607,6 +737,20 @@ class QuotationConvertToInvoiceView(views.APIView):
                         invoice.customer = cust
                         invoice.save(update_fields=['customer'])
 
+            # Auto-promote linked / phone-matched Visited Client to CUSTOMER on Bill conversion
+            _sync_field_shop_crm_status(
+                quote.company,
+                request.user,
+                phone=invoice.customer_phone,
+                shop_name=invoice.customer_name,
+                contact_person=invoice.contact_person,
+                address=invoice.customer_address,
+                email=invoice.customer_email,
+                branch=invoice.branch,
+                target='customer',
+                doc_obj=invoice,
+            )
+
         return Response(InvoiceSerializer(invoice).data, status=status.HTTP_201_CREATED)
 
 
@@ -700,15 +844,20 @@ class InvoiceListCreateView(views.APIView):
         if not company and not user.is_super_admin:
             return Response([])
 
-        if user.is_super_admin:
-            qs = Invoice.objects.all()
+        show_deleted = str(request.query_params.get('deleted', '')).lower() in ('true', '1', 'yes')
+        if show_deleted:
+            if not (user.is_super_admin or user.is_company_admin):
+                return Response({"error": "Only Company Admin can view deleted bills."}, status=status.HTTP_403_FORBIDDEN)
+            qs = Invoice.objects.filter(is_deleted=True) if user.is_super_admin else Invoice.objects.filter(company=company, is_deleted=True)
+        elif user.is_super_admin:
+            qs = Invoice.objects.filter(is_deleted=False)
         elif user.role == 'EMPLOYEE':
             # Strictly individual workspace: employee only sees invoices created by them or for their assigned leads
-            qs = Invoice.objects.filter(company=company).filter(
+            qs = Invoice.objects.filter(company=company, is_deleted=False).filter(
                 Q(created_by=user) | Q(lead__assigned_to=user)
             )
         else:
-            qs = Invoice.objects.filter(company=company)
+            qs = Invoice.objects.filter(company=company, is_deleted=False)
 
         lead_id = request.query_params.get('lead_id') or request.query_params.get('lead')
         if lead_id:
@@ -716,20 +865,22 @@ class InvoiceListCreateView(views.APIView):
         created_by_id = request.query_params.get('created_by')
         if created_by_id and user.role != 'EMPLOYEE':
             qs = qs.filter(created_by_id=created_by_id)
-        stat = request.query_params.get('status')
-        if stat == 'REFUNDED':
-            qs = qs.filter(payment_status__in=['REFUNDED', 'PARTIALLY_REFUNDED'])
-        elif stat and stat != 'ALL':
-            qs = qs.filter(payment_status=stat)
-        else:
-            qs = qs.exclude(payment_status='CANCELLED')
+        if not show_deleted:
+            stat = request.query_params.get('status')
+            if stat == 'REFUNDED':
+                qs = qs.filter(payment_status__in=['REFUNDED', 'PARTIALLY_REFUNDED'])
+            elif stat and stat != 'ALL':
+                qs = qs.filter(payment_status=stat)
+            else:
+                qs = qs.exclude(payment_status='CANCELLED')
         date_from = request.query_params.get('date_from')
         date_to = request.query_params.get('date_to')
         if date_from:
             qs = qs.filter(date__gte=date_from)
         if date_to:
             qs = qs.filter(date__lte=date_to)
-        return Response(_redact_cost_fields(InvoiceSerializer(qs.order_by('-created_at'), many=True).data, request.user))
+        order_field = '-deleted_at' if show_deleted else '-created_at'
+        return Response(_redact_cost_fields(InvoiceSerializer(qs.order_by(order_field), many=True).data, request.user))
 
     def post(self, request):
         company = request.user.company
@@ -769,6 +920,23 @@ class InvoiceListCreateView(views.APIView):
                 if cust and not inv.customer_id:
                     inv.customer = cust
                     inv.save(update_fields=['customer'])
+
+            try:
+                _sync_field_shop_crm_status(
+                    company,
+                    request.user,
+                    field_shop_id=str(request.data.get('field_shop_id') or '').strip(),
+                    phone=inv.customer_phone,
+                    shop_name=inv.customer_name,
+                    contact_person=inv.contact_person,
+                    address=inv.customer_address,
+                    email=inv.customer_email,
+                    branch=inv.branch,
+                    target='customer',
+                    doc_obj=inv,
+                )
+            except Exception:
+                pass
 
             # Auto-save line items to the company's product catalog
             items = data.get('items', [])
@@ -871,18 +1039,59 @@ class InvoiceDetailView(views.APIView):
     def delete(self, request, pk):
         user = request.user
         company = user.company
-        inv = Invoice.objects.filter(id=pk).first()
-        if not inv:
-            return Response({"error": "Invoice not found."}, status=status.HTTP_404_NOT_FOUND)
+        with transaction.atomic():
+            inv = Invoice.objects.select_for_update().select_related('quotation').filter(id=pk).first()
+            if not inv:
+                return Response({"error": "Invoice not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        if not user.is_super_admin and (not company or inv.company_id != company.id):
-            return Response({"error": "Unauthorized access."}, status=status.HTTP_403_FORBIDDEN)
+            if not user.is_super_admin and (not company or inv.company_id != company.id):
+                return Response({"error": "Unauthorized access."}, status=status.HTTP_403_FORBIDDEN)
 
-        if not user.is_company_admin:
-            return Response({"error": "Only company admin can delete invoices."}, status=status.HTTP_403_FORBIDDEN)
+            if not (user.is_company_admin or user.is_super_admin):
+                return Response({"error": "Only company admin can delete bills."}, status=status.HTTP_403_FORBIDDEN)
 
-        inv.delete()
-        return Response({"message": "Invoice deleted successfully."})
+            if inv.is_deleted:
+                return Response({"error": "Bill is already deleted."}, status=status.HTTP_400_BAD_REQUEST)
+
+            if inv.payment_status not in ('REFUNDED', 'CANCELLED'):
+                return Response(
+                    {"error": "Only refunded or cancelled bills can be moved to Deleted History. Cancel or refund the bill first."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            reason = ''
+            delete_quotation = False
+            if isinstance(request.data, dict):
+                reason = str(request.data.get('reason') or request.data.get('delete_reason') or '').strip()
+                delete_quotation = bool(request.data.get('delete_quotation', False))
+            if not reason:
+                reason = str(request.query_params.get('reason') or '').strip()
+            if not delete_quotation:
+                delete_quotation = str(request.query_params.get('delete_quotation', '')).lower() in ('true', '1', 'yes')
+
+            now = timezone.now()
+            inv.is_deleted = True
+            inv.deleted_by = user
+            inv.deleted_at = now
+            inv.delete_reason = reason
+            inv.save(update_fields=['is_deleted', 'deleted_by', 'deleted_at', 'delete_reason'])
+
+            quote_action = 'none'
+            if delete_quotation and inv.quotation and not inv.quotation.is_deleted:
+                quote = inv.quotation
+                quote.status = 'CANCELLED'
+                quote.is_deleted = True
+                quote.deleted_by = user
+                quote.deleted_at = now
+                quote.delete_reason = reason or f"Linked bill {inv.invoice_number} deleted"
+                quote.save(update_fields=['status', 'is_deleted', 'deleted_by', 'deleted_at', 'delete_reason'])
+                quote_action = 'deleted'
+
+        return Response({
+            "message": "Bill moved to Deleted History.",
+            "quotation_action": quote_action,
+            "id": str(inv.id),
+        })
 
 
 class InvoiceCancelView(views.APIView):
@@ -950,7 +1159,7 @@ class InvoiceRefundView(views.APIView):
         company = user.company
 
         with transaction.atomic():
-            inv = Invoice.objects.select_for_update().filter(id=pk).first()
+            inv = Invoice.objects.select_for_update().select_related('quotation').filter(id=pk).first()
             if not inv:
                 return Response({"error": "Invoice not found."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -986,12 +1195,13 @@ class InvoiceRefundView(views.APIView):
                 return Response({"error": "Please enter a refund reason."}, status=status.HTTP_400_BAD_REQUEST)
 
             new_refunded = min(paid_dec, already_refunded + refund_amt)
+            now = timezone.now()
             inv.refunded_amount = new_refunded
             inv.refund_mode = refund_mode
             if refund_ref:
                 inv.refund_reference = refund_ref
             inv.refund_reason = f"{inv.refund_reason}\n{refund_reason}".strip() if inv.refund_reason else refund_reason
-            inv.refunded_at = timezone.now()
+            inv.refunded_at = now
             inv.refunded_by = user
             inv.payment_status = 'REFUNDED' if (new_refunded + Decimal('0.01') >= paid_dec) else 'PARTIALLY_REFUNDED'
             inv.save(update_fields=[
@@ -999,8 +1209,21 @@ class InvoiceRefundView(views.APIView):
                 'refund_reason', 'refunded_at', 'refunded_by', 'payment_status',
             ])
 
+            delete_quotation = bool(request.data.get('delete_quotation', False))
+            quote_action = 'none'
+            if inv.payment_status == 'REFUNDED' and delete_quotation and inv.quotation and not inv.quotation.is_deleted:
+                quote = inv.quotation
+                quote.status = 'CANCELLED'
+                quote.is_deleted = True
+                quote.deleted_by = user
+                quote.deleted_at = now
+                quote.delete_reason = refund_reason or f"Linked invoice {inv.invoice_number} refunded"
+                quote.save(update_fields=['status', 'is_deleted', 'deleted_by', 'deleted_at', 'delete_reason'])
+                quote_action = 'deleted'
+
         return Response({
             "message": "Refund recorded successfully.",
+            "quotation_action": quote_action,
             "invoice": _redact_cost_fields(InvoiceSerializer(inv).data, request.user),
         })
 
@@ -1015,7 +1238,7 @@ class InvoiceRecordPaymentView(views.APIView):
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         with transaction.atomic():
-            inv = Invoice.objects.select_for_update().filter(id=pk).first()
+            inv = Invoice.objects.select_for_update().select_related('quotation').filter(id=pk).first()
             if not inv:
                 return Response({"error": "Invoice not found."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -1292,18 +1515,18 @@ class BillingOverviewKPIView(views.APIView):
 
         if user.is_super_admin:
             q_qs = Quotation.objects.filter(is_deleted=False)
-            inv_qs = Invoice.objects.all()
+            inv_qs = Invoice.objects.filter(is_deleted=False)
         elif user.role == 'EMPLOYEE':
             # Scoped strictly to employee's own sales and receivables
             q_qs = Quotation.objects.filter(company=company, is_deleted=False).filter(
                 Q(created_by=user) | Q(lead__assigned_to=user)
             )
-            inv_qs = Invoice.objects.filter(company=company).filter(
+            inv_qs = Invoice.objects.filter(company=company, is_deleted=False).filter(
                 Q(created_by=user) | Q(lead__assigned_to=user)
             )
         else:
             q_qs = Quotation.objects.filter(company=company, is_deleted=False)
-            inv_qs = Invoice.objects.filter(company=company)
+            inv_qs = Invoice.objects.filter(company=company, is_deleted=False)
 
         date_from = request.query_params.get('date_from')
         date_to = request.query_params.get('date_to')

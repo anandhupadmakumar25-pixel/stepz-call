@@ -9,6 +9,7 @@ import '../../providers/attendance_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/employee_provider.dart';
 import '../../providers/lead_provider.dart';
+import '../quotations/quotation_form_dialog.dart';
 
 class VisitedShopsTab extends StatefulWidget {
   const VisitedShopsTab({super.key});
@@ -59,6 +60,24 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
+  }
+
+  Future<void> _openBillingForm(FieldShopModel shop, {required bool isBill}) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => QuotationFormDialog(
+          fieldShop: shop,
+          isBill: isBill,
+          asPage: true,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    await _loadShops();
+    if (!mounted) return;
+    final leadP = context.read<LeadProvider>();
+    leadP.fetchLeads();
+    leadP.fetchCustomers();
   }
 
   Future<void> _showAddOrEditDialog({FieldShopModel? existing}) async {
@@ -1234,6 +1253,18 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
   }
 
   Widget _buildShopRow(FieldShopModel shop, bool isWide) {
+    final authUser = context.read<AuthProvider>().currentUser;
+    final canCreateQuotation = authUser?.isSuperAdmin == true ||
+        authUser?.isCompanyAdmin == true ||
+        (authUser?.hasPermission('quotations.create') == true);
+    final canCreateBill = authUser?.isSuperAdmin == true ||
+        authUser?.isCompanyAdmin == true ||
+        (authUser?.hasAnyPermission([
+              'invoices.create',
+              'billing.create',
+              'quotations.convert_to_invoice',
+            ]) ==
+            true);
     final lastVisitedStr = shop.lastVisitedAt != null
         ? DateFormat('dd MMM yyyy, hh:mm a')
             .format(shop.lastVisitedAt!.toLocal())
@@ -1245,6 +1276,44 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        if (canCreateQuotation)
+          SizedBox(
+            height: 34,
+            child: ElevatedButton.icon(
+              onPressed: () => _openBillingForm(shop, isBill: false),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2563EB),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8)),
+              ),
+              icon: const Icon(Icons.description_outlined, size: 15),
+              label: Text('Create Quotation',
+                  style: GoogleFonts.inter(
+                      fontSize: 12, fontWeight: FontWeight.w700)),
+            ),
+          ),
+        if (canCreateBill)
+          SizedBox(
+            height: 34,
+            child: ElevatedButton.icon(
+              onPressed: () => _openBillingForm(shop, isBill: true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0F766E),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8)),
+              ),
+              icon: const Icon(Icons.receipt_long_outlined, size: 15),
+              label: Text('Create Bill',
+                  style: GoogleFonts.inter(
+                      fontSize: 12, fontWeight: FontWeight.w700)),
+            ),
+          ),
         if (!shop.isConvertedToLead && !shop.isConvertedToCustomer)
           SizedBox(
             height: 34,

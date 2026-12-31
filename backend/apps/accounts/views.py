@@ -20,6 +20,7 @@ from apps.accounts.models import (
 from apps.accounts.permissions_catalog import (
     PERMISSION_GROUPS, ALL_PERMISSION_KEYS, get_menu_key_for_permission,
 )
+from apps.accounts.region_utils import get_company_local_now
 from apps.leads.models import Branch
 from apps.accounts.serializers import (
     CustomTokenObtainPairSerializer,
@@ -190,7 +191,7 @@ class EmployeeListCreateView(views.APIView):
                 joining_date=data.get('joining_date'),
                 shift_start_time=data.get('shift_start_time') or '09:00:00',
                 shift_end_time=data.get('shift_end_time') or '18:00:00',
-                grace_period_minutes=data.get('grace_period_minutes', 15),
+                grace_period_minutes=int(data['grace_period_minutes']) if data.get('grace_period_minutes') not in (None, '') else 15,
                 require_checkin_override=data.get('require_checkin_override', 'INHERIT'),
                 require_quotation_approval=bool(data.get('require_quotation_approval', False)),
                 quotation_approver=q_approver,
@@ -324,6 +325,11 @@ class EmployeeDetailView(views.APIView):
             profile.shift_start_time = request.data['shift_start_time']
         if 'shift_end_time' in request.data:
             profile.shift_end_time = request.data['shift_end_time']
+        if 'grace_period_minutes' in request.data:
+            try:
+                profile.grace_period_minutes = max(0, int(request.data['grace_period_minutes']))
+            except (TypeError, ValueError):
+                pass
         if 'joining_date' in request.data:
             profile.joining_date = request.data['joining_date'] or None
         if 'require_checkin_override' in request.data:
@@ -773,7 +779,9 @@ class AttendanceCheckInView(views.APIView):
         if not company:
             return Response({"error": "Company not found for user."}, status=status.HTTP_400_BAD_REQUEST)
 
-        today = timezone.localdate()
+        now = timezone.now()
+        local_now = get_company_local_now(company, now)
+        today = local_now.date()
         open_att = AttendanceRecord.objects.filter(
             user=user, date=today, check_in_time__isnull=False, check_out_time__isnull=True
         ).order_by('-check_in_time').first()
@@ -920,11 +928,9 @@ class AttendanceCheckInView(views.APIView):
                             status=status.HTTP_403_FORBIDDEN,
                         )
 
-        now = timezone.now()
-        # Lateness evaluation only on the first check-in of the day
+        # Lateness evaluation only on the first check-in of the day (in company's local timezone)
         if not has_prior_today and att_status != 'OUT_OF_FENCE' and profile and profile.shift_start_time:
-            local_now = timezone.localtime(now)
-            grace = profile.grace_period_minutes or 15
+            grace = profile.grace_period_minutes if profile.grace_period_minutes is not None else 15
             current_minute = local_now.hour * 60 + local_now.minute
             shift_minute = profile.shift_start_time.hour * 60 + profile.shift_start_time.minute
             if current_minute > shift_minute + grace:
@@ -967,15 +973,15 @@ class AttendanceCheckOutView(views.APIView):
 
     def post(self, request):
         user = request.user
-        today = timezone.localdate()
+        now = timezone.now()
+        local_now = get_company_local_now(user.company, now)
+        today = local_now.date()
         att = AttendanceRecord.objects.filter(
             user=user, date=today, check_in_time__isnull=False, check_out_time__isnull=True
         ).order_by('-check_in_time').first()
         if not att:
             return Response({"error": "No active check-in session found. Please check in first."}, status=status.HTTP_400_BAD_REQUEST)
 
-        now = timezone.now()
-        local_now = timezone.localtime(now)
         lat = request.data.get('latitude')
         lng = request.data.get('longitude')
         address = (request.data.get('address') or '').strip()
@@ -1047,7 +1053,7 @@ class FieldVisitListCreateView(views.APIView):
 
     def get(self, request):
         user = request.user
-        today = timezone.localdate()
+        today = get_company_local_now(user.company).date()
         visits = FieldVisit.objects.filter(user=user, attendance__date=today).order_by('visited_at')
         return Response(FieldVisitSerializer(visits, many=True).data)
 
@@ -1059,7 +1065,7 @@ class FieldVisitListCreateView(views.APIView):
             return Response({"error": "Permission denied: requires Field Staff access."}, status=status.HTTP_403_FORBIDDEN)
 
         company = user.company
-        today = timezone.localdate()
+        today = get_company_local_now(company).date()
         att = AttendanceRecord.objects.filter(
             user=user, date=today, check_in_time__isnull=False, check_out_time__isnull=True
         ).order_by('-check_in_time').first()
@@ -1181,7 +1187,7 @@ class FieldVisitCheckOutView(views.APIView):
     def post(self, request):
         """Field Visit OUT: closes the employee's active client/site visit."""
         user = request.user
-        today = timezone.localdate()
+        today = get_company_local_now(user.company).date()
         visit = FieldVisit.objects.filter(
             user=user, attendance__date=today, checked_out_at__isnull=True
         ).order_by('-visited_at').first()
@@ -1655,7 +1661,7 @@ class AttendanceTodayView(views.APIView):
 
     def get(self, request):
         user = request.user
-        today = timezone.localdate()
+        today = get_company_local_now(user.company).date()
         records_today = list(AttendanceRecord.objects.filter(user=user, date=today).order_by('-check_in_time'))
         att = records_today[0] if records_today else None
         profile = getattr(user, 'employee_profile', None)
@@ -1713,9 +1719,9 @@ class AttendanceAdminRecordsView(views.APIView):
                 try:
                     target_date = timezone.datetime.strptime(date_str, '%Y-%m-%d').date()
                 except ValueError:
-                    target_date = timezone.localdate()
+                    target_date = get_company_local_now(company).date()
             else:
-                target_date = timezone.localdate()
+                target_date = get_company_local_now(company).date()
             records = AttendanceRecord.objects.filter(company=company, date=target_date).select_related('user', 'department', 'matched_branch')
 
         branch_id = request.query_params.get('branch_id')
@@ -1891,7 +1897,7 @@ class SectionDelegationListCreateView(views.APIView):
             qs = qs.filter(models.Q(delegator=request.user) | models.Q(delegatee=request.user))
 
         status_filter = request.query_params.get('status')
-        today = timezone.localdate()
+        today = get_company_local_now(company).date()
         if status_filter == 'ACTIVE':
             qs = qs.filter(is_active=True, start_date__lte=today, end_date__gte=today)
         elif status_filter == 'UPCOMING':
