@@ -61,15 +61,6 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
     }
   }
 
-  Future<void> _callPhone(String phone) async {
-    final clean = phone.replaceAll(RegExp(r'[^0-9+]'), '');
-    if (clean.isEmpty) return;
-    final uri = Uri.parse('tel:$clean');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri);
-    }
-  }
-
   Future<void> _showAddOrEditDialog({FieldShopModel? existing}) async {
     final isEdit = existing != null;
     final nameCtrl = TextEditingController(text: existing?.shopName ?? '');
@@ -1595,24 +1586,21 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
                         ],
                       ),
                     if (shop.clientPhone.isNotEmpty)
-                      InkWell(
-                        onTap: () => _callPhone(shop.clientPhone),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.phone_rounded,
-                                size: 14, color: Color(0xFF2563EB)),
-                            const SizedBox(width: 5),
-                            Text(
-                              shop.clientPhone,
-                              style: GoogleFonts.inter(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF2563EB),
-                              ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.phone_outlined,
+                              size: 14, color: Color(0xFF475569)),
+                          const SizedBox(width: 5),
+                          SelectableText(
+                            shop.clientPhone,
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF334155),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     if (shop.address.isNotEmpty)
                       Row(

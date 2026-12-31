@@ -4,9 +4,7 @@
     "ignore": [
       "firebase.json",
       "**/.*",
-      "**/node_modules/**",
-      "downloads/**",
-      "**/*.apk"
+      "**/node_modules/**"
     ],
     "rewrites": [
       {

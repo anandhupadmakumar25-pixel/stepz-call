@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -18,7 +19,15 @@ class DownloadAppScreen extends StatefulWidget {
 class _DownloadAppScreenState extends State<DownloadAppScreen> {
   bool _isLaunching = false;
 
-  String get _apkDownloadUrl => '${ApiClient.serverOrigin}/downloads/totaldesk.apk';
+  String get _apkDownloadUrl {
+    if (kIsWeb) {
+      final host = Uri.base.host.toLowerCase();
+      if (host != 'localhost' && host != '127.0.0.1') {
+        return '${Uri.base.origin}/downloads/totaldesk.apk';
+      }
+    }
+    return '${ApiClient.serverOrigin}/downloads/totaldesk.apk';
+  }
 
   Future<void> _startApkDownload() async {
     setState(() => _isLaunching = true);

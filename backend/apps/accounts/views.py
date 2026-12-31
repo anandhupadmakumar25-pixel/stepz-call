@@ -1570,12 +1570,38 @@ class FieldShopConvertView(views.APIView):
                     normalized_phone=norm_phone,
                     email=email,
                     source='FIELD_VISIT',
-                    status='ASSIGNED' if request.user.role == 'EMPLOYEE' else 'UNASSIGNED',
-                    assigned_to=request.user if request.user.role == 'EMPLOYEE' else None,
-                    assigned_at=timezone.now() if request.user.role == 'EMPLOYEE' else None,
-                    is_assigned_ever=request.user.role == 'EMPLOYEE',
-                    custom_fields={'address': address, 'field_visit_notes': notes} if (address or notes) else {},
+                    status='UNASSIGNED',
+                    assigned_to=None,
+                    assigned_at=None,
+                    is_assigned_ever=False,
+                    custom_fields={
+                        'visited_by': request.user.full_name or request.user.email,
+                        **({'address': address} if address else {}),
+                        **({'field_visit_notes': notes} if notes else {}),
+                    },
                 )
+                # Notify Company Admins & Managers so they can assign the new Field Visit Lead
+                try:
+                    from apps.notifications.models import Notification
+                    admins = User.objects.filter(
+                        company=company, role__in=['COMPANY_ADMIN', 'MANAGER'], is_active=True
+                    ).exclude(id=request.user.id)
+                    visitor_name = request.user.full_name or request.user.email
+                    for adm in admins:
+                        Notification.objects.create(
+                            company=company,
+                            user=adm,
+                            title=f"New Field Visit Lead: {shop_name[:120]}",
+                            message=(
+                                f"{visitor_name} converted visited client '{shop_name}' ({client_phone}) "
+                                "to a Lead. Please assign it to a caller from Company Leads."
+                            ),
+                            notification_type='SYSTEM',
+                            entity_type='lead',
+                            entity_id=str(lead.id),
+                        )
+                except Exception:
+                    pass
             shop.converted_lead = lead
             shop.save()
             return Response(
