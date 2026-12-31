@@ -1131,8 +1131,12 @@ class FieldVisitListCreateView(views.APIView):
                     )
 
         address = (request.data.get('address') or '').strip()
-        if not address and lat is not None and lng is not None:
-            address = _reverse_geocode_place(lat, lng)
+        if lat is not None and lng is not None:
+            resolved_place = _reverse_geocode_place(lat, lng)
+            if resolved_place:
+                address = resolved_place
+            elif not address:
+                address = f"Live GPS: {lat}, {lng}"
         remarks = (request.data.get('remarks') or request.data.get('notes') or '').strip()
 
         visit = FieldVisit.objects.create(
@@ -1159,6 +1163,18 @@ class FieldVisitListCreateView(views.APIView):
         return Response(FieldVisitSerializer(visit).data, status=status.HTTP_201_CREATED)
 
 
+class ReverseGeocodeView(views.APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        lat = request.query_params.get('lat')
+        lng = request.query_params.get('lng')
+        if lat is None or lng is None:
+            return Response({"address": ""})
+        resolved = _reverse_geocode_place(lat, lng) or ''
+        return Response({"address": resolved})
+
+
 class FieldVisitCheckOutView(views.APIView):
     permission_classes = [IsAuthenticated]
 
@@ -1178,8 +1194,12 @@ class FieldVisitCheckOutView(views.APIView):
         lat = request.data.get('latitude')
         lng = request.data.get('longitude')
         address = (request.data.get('address') or '').strip()
-        if not address and lat is not None and lng is not None:
-            address = _reverse_geocode_place(lat, lng)
+        if lat is not None and lng is not None:
+            resolved_place = _reverse_geocode_place(lat, lng)
+            if resolved_place:
+                address = resolved_place
+            elif not address:
+                address = f"Live GPS: {lat}, {lng}"
         remarks = (request.data.get('remarks') or request.data.get('notes') or '').strip()
 
         visit.checked_out_at = timezone.now()

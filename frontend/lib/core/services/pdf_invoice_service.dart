@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -1833,6 +1834,30 @@ class PdfInvoiceService {
     await Printing.sharePdf(bytes: bytes, filename: '${invoice.invoiceNumber}.pdf');
   }
 
+  static DateTime? _lastWhatsAppLaunchAt;
+
+  static Future<bool> _launchWhatsAppDirect(String phoneToUse, String message) async {
+    final now = DateTime.now();
+    if (_lastWhatsAppLaunchAt != null &&
+        now.difference(_lastWhatsAppLaunchAt!).inMilliseconds < 3000) {
+      return false;
+    }
+    _lastWhatsAppLaunchAt = now;
+
+    // Use api.whatsapp.com/send directly (avoids wa.me redirect hop that causes
+    // WhatsApp Web/Desktop to append the pre-filled text twice).
+    final query = phoneToUse.isNotEmpty
+        ? 'phone=$phoneToUse&text=${Uri.encodeComponent(message)}'
+        : 'text=${Uri.encodeComponent(message)}';
+    final uri = Uri.parse('https://api.whatsapp.com/send?$query');
+
+    return launchUrl(
+      uri,
+      mode: LaunchMode.externalApplication,
+      webOnlyWindowName: kIsWeb ? '_blank' : null,
+    );
+  }
+
   /// Launch WhatsApp with pre-filled message for Quotation
   static Future<bool> shareQuotationToWhatsApp(
     QuotationModel quotation, {
@@ -1846,31 +1871,46 @@ class PdfInvoiceService {
         : cleanPhone;
 
     final currSym = PlanModel.getSymbolForCurrency(quotation.currency);
-    final itemsSummary = quotation.items.map((i) => '• ${i.description} (x${i.quantity}): $currSym ${i.total.toStringAsFixed(2)}').join('\n');
+    final validItems = quotation.items
+        .where((i) => i.description.trim().isNotEmpty || i.total > 0)
+        .toList();
+    final itemsSummary = validItems.map((i) {
+      final qtyStr = i.quantity == i.quantity.roundToDouble()
+          ? i.quantity.toInt().toString()
+          : i.quantity.toString();
+      return '• ${i.description.trim()} (x$qtyStr): $currSym ${i.total.toStringAsFixed(2)}';
+    }).join('\n');
 
-    final message = '''Hello ${quotation.customerName},
+    final lines = <String>[
+      'Hello ${quotation.customerName},',
+      '',
+      'Greetings from *$companyName*!',
+      '',
+      'We are pleased to share your Sales Quotation *${quotation.quotationNumber}* dated ${quotation.date}:',
+      if (itemsSummary.isNotEmpty) ...[
+        '',
+        '*Items / Services:*',
+        itemsSummary,
+      ],
+      '',
+      '*Subtotal:* $currSym ${quotation.subtotal.toStringAsFixed(2)}',
+      if (quotation.discountAmount > 0)
+        '*Discount:* -$currSym ${quotation.discountAmount.toStringAsFixed(2)}',
+      if (quotation.taxAmount > 0)
+        '*Tax / GST:* $currSym ${quotation.taxAmount.toStringAsFixed(2)}',
+      '*Total Amount:* $currSym ${quotation.grandTotal.toStringAsFixed(2)}',
+      if (quotation.validUntil != null && quotation.validUntil!.trim().isNotEmpty) ...[
+        '',
+        'Valid until: ${quotation.validUntil}',
+      ],
+      '',
+      'Please let us know if you have any questions or would like to proceed.',
+      '',
+      'Thank you!',
+    ];
+    final message = lines.join('\n');
 
-Greetings from *$companyName*!
-
-We are pleased to share your Sales Quotation *${quotation.quotationNumber}* dated ${quotation.date}:
-
-*Items / Services:*
-$itemsSummary
-
-*Subtotal:* $currSym ${quotation.subtotal.toStringAsFixed(2)}
-${quotation.discountAmount > 0 ? '*Discount:* -$currSym ${quotation.discountAmount.toStringAsFixed(2)}\n' : ''}*Tax / GST:* $currSym ${quotation.taxAmount.toStringAsFixed(2)}
-*Total Amount:* $currSym ${quotation.grandTotal.toStringAsFixed(2)}
-
-${quotation.validUntil != null ? 'Valid until: ${quotation.validUntil}\n' : ''}Please let us know if you have any questions or would like to proceed.
-
-Thank you!''';
-
-    final uri = Uri.parse('https://wa.me/$phoneToUse?text=${Uri.encodeComponent(message)}');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-      return true;
-    }
-    return false;
+    return _launchWhatsAppDirect(phoneToUse, message);
   }
 
   /// Launch WhatsApp with pre-filled message for Invoice / Bill
@@ -1902,12 +1942,7 @@ ${invoice.paymentMode.isNotEmpty ? '*Payment Mode:* ${invoice.paymentMode}\n' : 
 ${invoice.balanceDue > 0 ? 'Please complete the remaining balance at your earliest convenience.\n' : 'We have received your payment in full. Thank you!\n'}
 For any support, feel free to reply directly to this message.''';
 
-    final uri = Uri.parse('https://wa.me/$phoneToUse?text=${Uri.encodeComponent(message)}');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-      return true;
-    }
-    return false;
+    return _launchWhatsAppDirect(phoneToUse, message);
   }
 
   /// Generate luxury bilingual Receipt Voucher PDF (سند قبض)
@@ -2416,11 +2451,6 @@ Status: *VERIFIED & RECEIVED ✅*
 Thank you for your business!
 *$companyName*''';
 
-    final uri = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(message)}');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-      return true;
-    }
-    return false;
+    return _launchWhatsAppDirect('', message);
   }
 }

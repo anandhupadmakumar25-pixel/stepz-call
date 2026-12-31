@@ -860,6 +860,7 @@ class _LeadDetailScreenState extends State<LeadDetailScreen> {
                       message: 'Opening WhatsApp...',
                       task: () => PdfInvoiceService.shareQuotationToWhatsApp(
                         q,
+                        companyName: context.read<AuthProvider>().currentUser?.companyName ?? 'Total Desk',
                         defaultCountryCode: context.read<AuthProvider>().currentUser?.companyCountryCode ?? '+91',
                       ),
                     ),

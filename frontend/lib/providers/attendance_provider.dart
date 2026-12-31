@@ -372,6 +372,16 @@ class AttendanceProvider extends ChangeNotifier {
     }
   }
 
+  Future<String> reverseGeocode(double lat, double lng) async {
+    try {
+      final res = await ApiClient.get('/accounts/attendance/reverse-geocode/?lat=$lat&lng=$lng');
+      if (res is Map && res['address'] != null) {
+        return res['address'].toString().trim();
+      }
+    } catch (_) {}
+    return '';
+  }
+
   Future<bool> recordFieldVisit({
     required String placeName,
     String fieldShopId = '',

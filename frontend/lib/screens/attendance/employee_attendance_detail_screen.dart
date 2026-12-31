@@ -1355,55 +1355,228 @@ class _EmployeeAttendanceDetailScreenState
             ),
           ],
           if (rec.fieldVisits.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Container(
               width: double.infinity,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'FIELD ROUTE STOPS (${rec.fieldVisits.length})',
-                    style: GoogleFonts.inter(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.4,
-                      color: const Color(0xFF0284C7),
-                    ),
+                  Row(
+                    children: [
+                      const Icon(Icons.storefront_rounded, size: 14, color: Color(0xFF0284C7)),
+                      const SizedBox(width: 6),
+                      Text(
+                        'FIELD VISITS (${rec.fieldVisits.length})',
+                        style: GoogleFonts.inter(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.4,
+                          color: const Color(0xFF0284C7),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 5),
-                  ...rec.fieldVisits.map((v) {
-                    final vTime = v.visitedAt != null
+                  const SizedBox(height: 8),
+                  ...rec.fieldVisits.asMap().entries.map((entry) {
+                    final vIdx = entry.key + 1;
+                    final v = entry.value;
+                    final vInStr = v.visitedAt != null
                         ? DateFormat('hh:mm a').format(v.visitedAt!.toLocal())
-                        : '';
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 3),
-                      child: Row(
+                        : '--';
+                    final vOutStr = v.checkedOutAt != null
+                        ? DateFormat('hh:mm a').format(v.checkedOutAt!.toLocal())
+                        : 'Active';
+                    String vDurStr = '--';
+                    if (v.visitedAt != null && v.checkedOutAt != null) {
+                      final mins = v.checkedOutAt!.difference(v.visitedAt!).inMinutes;
+                      vDurStr = mins >= 60
+                          ? '${(mins / 60).toStringAsFixed(1)}h'
+                          : '${mins < 0 ? 0 : mins}m';
+                    }
+                    final vActive = v.checkedOutAt == null;
+                    final Color vStatusColor = vActive ? const Color(0xFF059669) : const Color(0xFF0284C7);
+
+                    final visitInBlock = _buildLocationBlock(
+                      label: 'VISIT-IN CLIENT & LOCATION',
+                      accentColor: const Color(0xFF059669),
+                      shopName: v.placeName,
+                      clientPhone: v.clientPhone,
+                      address: v.address,
+                      lat: v.latitude,
+                      lng: v.longitude,
+                      timeStr: vInStr,
+                    );
+                    final visitOutBlock = v.checkedOutAt != null
+                        ? _buildLocationBlock(
+                            label: 'VISIT-OUT LOCATION',
+                            accentColor: const Color(0xFFDC2626),
+                            shopName: v.placeName,
+                            clientPhone: v.clientPhone,
+                            address: v.checkOutAddress.isNotEmpty ? v.checkOutAddress : v.address,
+                            lat: v.checkOutLatitude,
+                            lng: v.checkOutLongitude,
+                            timeStr: vOutStr,
+                          )
+                        : null;
+
+                    final visitNotes = <String>[
+                      if (v.contactPerson.trim().isNotEmpty) 'Contact: ${v.contactPerson.trim()}',
+                      if (v.remarks.trim().isNotEmpty) 'Visit-In Note: ${v.remarks.trim()}',
+                      if (v.checkOutRemarks.trim().isNotEmpty) 'Visit-Out Note: ${v.checkOutRemarks.trim()}',
+                    ];
+
+                    return Container(
+                      margin: EdgeInsets.only(bottom: vIdx < rec.fieldVisits.length ? 8 : 0),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: vActive
+                              ? const Color(0xFF86EFAC)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.circle,
-                              size: 5, color: Color(0xFF0284C7)),
-                          const SizedBox(width: 7),
-                          Expanded(
-                            child: Text(
-                              '${v.placeName}${v.address.isNotEmpty ? ' — ${v.address}' : ''}',
-                              style: GoogleFonts.inter(
+                          // Visit Header Row (matches Punch #1 header)
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: vStatusColor.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  'V$vIdx',
+                                  style: GoogleFonts.robotoMono(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: vStatusColor,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  v.placeName,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: const Color(0xFF0F172A),
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '$vInStr  →  $vOutStr',
+                                style: GoogleFonts.robotoMono(
                                   fontSize: 11.5,
-                                  color: const Color(0xFF334155)),
-                            ),
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFF334155),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                vDurStr,
+                                style: GoogleFonts.robotoMono(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF0F172A),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: vStatusColor.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: vStatusColor.withValues(alpha: 0.3)),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 5,
+                                      height: 5,
+                                      decoration: BoxDecoration(
+                                        color: vStatusColor,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      vActive ? 'IN VISIT' : 'VISITED',
+                                      style: GoogleFonts.inter(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: vStatusColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                          if (vTime.isNotEmpty)
-                            Text(
-                              vTime,
-                              style: GoogleFonts.robotoMono(
-                                  fontSize: 10.5,
-                                  color: const Color(0xFF64748B)),
+                          const SizedBox(height: 8),
+                          // Visit In / Visit Out Location Cards (side-by-side on wide, stacked on mobile)
+                          if (visitOutBlock != null && isWide)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(child: visitInBlock),
+                                const SizedBox(width: 10),
+                                Expanded(child: visitOutBlock),
+                              ],
+                            )
+                          else ...[
+                            visitInBlock,
+                            if (visitOutBlock != null) ...[
+                              const SizedBox(height: 8),
+                              visitOutBlock,
+                            ],
+                          ],
+                          if (visitNotes.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFFBEB),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Icon(Icons.notes_rounded, size: 14, color: Color(0xFFD97706)),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      visitNotes.join('  •  '),
+                                      style: GoogleFonts.inter(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: const Color(0xFF78350F),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
+                          ],
                         ],
                       ),
                     );

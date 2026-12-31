@@ -2145,6 +2145,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                               message: 'Opening WhatsApp...',
                               task: () => PdfInvoiceService.shareQuotationToWhatsApp(
                                 quote,
+                                companyName: context.read<AuthProvider>().currentUser?.companyName ?? 'Total Desk',
                                 defaultCountryCode: context.read<AuthProvider>().currentUser?.companyCountryCode ?? '+91',
                               ),
                             ),

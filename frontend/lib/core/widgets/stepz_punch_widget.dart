@@ -148,8 +148,15 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
     final contactPersonCtrl = TextEditingController();
     final shopFocusNode = FocusNode();
     final phoneCtrl = TextEditingController(text: initialClientPhone);
-    final addressCtrl = TextEditingController(text: initialAddress);
+    final fallbackGpsLabel = _currentPosition != null
+        ? 'Live GPS: ${_currentPosition!.latitude.toStringAsFixed(5)}, ${_currentPosition!.longitude.toStringAsFixed(5)}'
+        : '';
+    final addressCtrl = TextEditingController(
+      text: initialAddress.isNotEmpty ? initialAddress : fallbackGpsLabel,
+    );
     final noteCtrl = TextEditingController();
+    bool isResolvingAddress = _currentPosition != null;
+    bool didTriggerResolve = false;
     String? errMsg;
     bool submitted = false;
     FieldShopModel? phoneMatchShop;
@@ -215,6 +222,22 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) {
+          if (!didTriggerResolve && _currentPosition != null) {
+            didTriggerResolve = true;
+            attP
+                .reverseGeocode(_currentPosition!.latitude, _currentPosition!.longitude)
+                .then((resolved) {
+              if (!ctx.mounted) return;
+              setDlgState(() {
+                if (resolved.isNotEmpty) {
+                  addressCtrl.text = resolved;
+                } else if (addressCtrl.text.trim().isEmpty && fallbackGpsLabel.isNotEmpty) {
+                  addressCtrl.text = fallbackGpsLabel;
+                }
+                isResolvingAddress = false;
+              });
+            });
+          }
           return Dialog(
             backgroundColor: Colors.white,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
@@ -292,9 +315,6 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                               }
                               if (selected.clientPhone.isNotEmpty) {
                                 phoneCtrl.text = selected.clientPhone;
-                              }
-                              if (selected.address.isNotEmpty) {
-                                addressCtrl.text = selected.address;
                               }
                               phoneMatchShop = null;
                               errMsg = null;
@@ -586,7 +606,6 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                                   shopNameCtrl.text = m.shopName;
                                   if (m.contactPerson.isNotEmpty) contactPersonCtrl.text = m.contactPerson;
                                   if (m.clientPhone.isNotEmpty) phoneCtrl.text = m.clientPhone;
-                                  if (m.address.isNotEmpty) addressCtrl.text = m.address;
                                   phoneMatchShop = null;
                                   errMsg = null;
                                   locationMismatchMeters = computeMismatchMeters(m);
@@ -601,14 +620,47 @@ class _StepzPunchWidgetState extends State<StepzPunchWidget> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: addressCtrl,
+                      readOnly: true,
                       maxLines: 2,
-                      style: GoogleFonts.inter(fontSize: 12.5),
+                      style: GoogleFonts.inter(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF0F172A),
+                      ),
                       decoration: InputDecoration(
-                        labelText: 'Location / Address (Optional)',
-                        hintText: 'Leave blank to auto-detect from live GPS',
-                        prefixIcon: const Icon(Icons.location_on_outlined, size: 18),
+                        labelText: 'Live GPS Location (Auto-Detected)',
+                        hintText: isResolvingAddress
+                            ? 'Detecting live GPS address...'
+                            : 'Live GPS location',
+                        filled: true,
+                        fillColor: const Color(0xFFF0F9FF),
+                        prefixIcon: isResolvingAddress
+                            ? const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                              )
+                            : const Icon(Icons.gps_fixed_rounded, size: 18, color: Color(0xFF059669)),
+                        suffixIcon: const Tooltip(
+                          message: 'Auto-detected from live GPS (read-only)',
+                          child: Icon(Icons.lock_outline_rounded, size: 15, color: Color(0xFF64748B)),
+                        ),
                         isDense: true,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: Color(0xFFBAE6FD)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: Color(0xFFBAE6FD)),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: Color(0xFF38BDF8)),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 12),

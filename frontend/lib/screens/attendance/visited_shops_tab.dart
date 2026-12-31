@@ -663,6 +663,10 @@ class VisitedShopsTabState extends State<VisitedShopsTab> {
     notesCtrl.dispose();
 
     if (okResult == true && mounted) {
+      final leadP = context.read<LeadProvider>();
+      leadP.fetchLeads();
+      leadP.fetchCustomers();
+      _loadShops();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(isCustomer
